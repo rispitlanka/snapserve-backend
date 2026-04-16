@@ -12,6 +12,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { PurchasesModule } from './purchases/purchases.module';
 import { RestaurantsModule } from './restaurants/restaurants.module';
 import { RegistersModule } from './registers/registers.module';
+import { PettyCashModule } from './petty-cash/petty-cash.module';
 import { KeepAliveService } from './keep-alive.service';
 import { SuppliersModule } from './suppliers/suppliers.module';
 import { UsersModule } from './users/users.module';
@@ -31,6 +32,7 @@ import { UsersModule } from './users/users.module';
     ExpensesModule,
     OrdersModule,
     RegistersModule,
+      PettyCashModule,
   ],
   controllers: [AppController],
   providers: [AppService, KeepAliveService],
