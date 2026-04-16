@@ -1,12 +1,16 @@
 import { InventoryUnit } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsDateString,
+  IsBoolean,
   IsEnum,
+  IsNumber,
   IsOptional,
   IsString,
+  Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateInventoryItemDto {
@@ -30,17 +34,38 @@ export class CreateInventoryItemDto {
   @IsString()
   categoryId!: string;
 
-  @ApiProperty({ description: 'Item sub-category id' })
+  @ApiPropertyOptional({ description: 'Item sub-category id' })
+  @IsOptional()
   @IsString()
-  subCategoryId!: string;
+  subCategoryId?: string;
 
-  @ApiProperty({ description: 'Brand id' })
+  @ApiPropertyOptional({ description: 'Brand id' })
+  @IsOptional()
   @IsString()
-  brandId!: string;
+  brandId?: string;
 
   @ApiProperty({ enum: InventoryUnit })
   @IsEnum(InventoryUnit)
   unit!: InventoryUnit;
+
+  @ApiPropertyOptional({
+    description: 'Whether low-stock alert tracking is enabled for this item',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  alertEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Minimum stock threshold. Required when alertEnabled is true.',
+    example: 10,
+  })
+  @ValidateIf((dto: CreateInventoryItemDto) => dto.alertEnabled === true)
+  @IsNumber()
+  @Min(0)
+  @Type(() => Number)
+  minStock?: number;
 
   @ApiPropertyOptional({
     description: 'ISO date (expiry)',

@@ -18,6 +18,12 @@ import { CreateItemSubCategoryDto } from './dto/create-sub-category.dto';
 export class InventoryService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private includeItemRelations = {
+    category: true,
+    subCategory: true,
+    brand: true,
+  } satisfies Prisma.InventoryItemInclude;
+
   private requireRestaurant(actor: AuthUser): string {
     if (!actor.restaurantId) {
       throw new ForbiddenException('Restaurant context is required.');
@@ -121,29 +127,45 @@ export class InventoryService {
 
   async createItem(actor: AuthUser, dto: CreateInventoryItemDto) {
     const restaurantId = this.requireRestaurant(actor);
+    const alertEnabled = dto.alertEnabled ?? false;
+    if (alertEnabled && dto.minStock === undefined) {
+      throw new BadRequestException(
+        'minStock is required when alertEnabled is true.',
+      );
+    }
+    if (!alertEnabled && dto.minStock !== undefined) {
+      throw new BadRequestException(
+        'minStock is only allowed when alertEnabled is true.',
+      );
+    }
+
     const [category, sub, brand] = await Promise.all([
       this.prisma.itemCategory.findFirst({
         where: { id: dto.categoryId, restaurantId },
       }),
-      this.prisma.itemSubCategory.findFirst({
-        where: { id: dto.subCategoryId, restaurantId },
-      }),
-      this.prisma.brand.findFirst({
-        where: { id: dto.brandId, restaurantId },
-      }),
+      dto.subCategoryId
+        ? this.prisma.itemSubCategory.findFirst({
+            where: { id: dto.subCategoryId, restaurantId },
+          })
+        : Promise.resolve(null),
+      dto.brandId
+        ? this.prisma.brand.findFirst({
+            where: { id: dto.brandId, restaurantId },
+          })
+        : Promise.resolve(null),
     ]);
     if (!category) {
       throw new NotFoundException('Category not found.');
     }
-    if (!sub) {
+    if (dto.subCategoryId && !sub) {
       throw new NotFoundException('Sub-category not found.');
     }
-    if (sub.categoryId !== category.id) {
+    if (sub && sub.categoryId !== category.id) {
       throw new BadRequestException(
         'Sub-category does not belong to the selected category.',
       );
     }
-    if (!brand) {
+    if (dto.brandId && !brand) {
       throw new NotFoundException('Brand not found.');
     }
 
@@ -154,16 +176,17 @@ export class InventoryService {
           restaurantId,
           name: dto.name,
           categoryId: dto.categoryId,
-          subCategoryId: dto.subCategoryId,
-          brandId: dto.brandId,
+          subCategoryId: dto.subCategoryId ?? null,
+          brandId: dto.brandId ?? null,
           unit: dto.unit,
+          alertEnabled,
+          minStock:
+            alertEnabled && dto.minStock !== undefined
+              ? new Prisma.Decimal(dto.minStock)
+              : null,
           expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : null,
         },
-        include: {
-          category: true,
-          subCategory: true,
-          brand: true,
-        },
+        include: this.includeItemRelations,
       });
     } catch (error: unknown) {
       if (
@@ -188,13 +211,37 @@ export class InventoryService {
     const restaurantId = this.requireRestaurant(actor);
     return this.prisma.inventoryItem.findMany({
       where: { restaurantId },
-      include: {
-        category: true,
-        subCategory: true,
-        brand: true,
-      },
+      include: this.includeItemRelations,
       orderBy: { name: 'asc' },
     });
+  }
+
+  listAlertItems(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    return this.prisma.inventoryItem.findMany({
+      where: {
+        restaurantId,
+        alertEnabled: true,
+        minStock: { not: null },
+        currentStock: { lte: this.prisma.inventoryItem.fields.minStock },
+      },
+      include: this.includeItemRelations,
+      orderBy: [
+        { currentStock: 'asc' },
+        { name: 'asc' },
+      ],
+    }).then((items) =>
+      items.map((item) => ({
+        ...item,
+        alertTriggered: true,
+        shortage:
+          item.minStock === null
+            ? new Prisma.Decimal(0)
+            : new Prisma.Decimal(item.minStock.toString()).sub(
+                new Prisma.Decimal(item.currentStock.toString()),
+              ),
+      })),
+    );
   }
 
   async adjustStock(
@@ -223,11 +270,7 @@ export class InventoryService {
       this.prisma.inventoryItem.update({
         where: { id: inventoryItemId },
         data: { currentStock: { decrement: count } },
-        include: {
-          category: true,
-          subCategory: true,
-          brand: true,
-        },
+        include: this.includeItemRelations,
       }),
       this.prisma.inventoryMovement.create({
         data: {
@@ -256,11 +299,7 @@ export class InventoryService {
     const restaurantId = this.requireRestaurant(actor);
     const item = await this.prisma.inventoryItem.findFirst({
       where: { id, restaurantId },
-      include: {
-        category: true,
-        subCategory: true,
-        brand: true,
-      },
+      include: this.includeItemRelations,
     });
     if (!item) {
       throw new NotFoundException('Inventory item not found.');

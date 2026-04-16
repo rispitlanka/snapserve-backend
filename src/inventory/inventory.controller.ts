@@ -90,6 +90,14 @@ export class InventoryController {
   }
 
   @ApiOperation({
+    summary: 'List inventory items currently in low-stock alert',
+  })
+  @Get('items/alerts')
+  listAlertItems(@CurrentUser() actor: AuthUser) {
+    return this.inventoryService.listAlertItems(actor);
+  }
+
+  @ApiOperation({
     summary: 'Manually subtract stock from an inventory item',
   })
   @Post('items/:id/adjust-stock')

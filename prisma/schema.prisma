@@ -328,11 +328,13 @@ model InventoryItem {
   name           String
   categoryId     String
   category       ItemCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  subCategoryId  String
-  subCategory    ItemSubCategory @relation(fields: [subCategoryId], references: [id], onDelete: Restrict)
-  brandId        String
-  brand          Brand           @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  subCategoryId  String?
+  subCategory    ItemSubCategory? @relation(fields: [subCategoryId], references: [id], onDelete: Restrict)
+  brandId        String?
+  brand          Brand?           @relation(fields: [brandId], references: [id], onDelete: Restrict)
   unit           InventoryUnit
+  alertEnabled   Boolean         @default(false)
+  minStock       Decimal?        @db.Decimal(14, 4)
   currentStock   Decimal         @default(0) @db.Decimal(14, 4)
   expiryDate     DateTime?
   purchaseItems  PurchaseItem[]
