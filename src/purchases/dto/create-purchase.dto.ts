@@ -56,6 +56,14 @@ export class CreatePurchaseDto {
   @IsDateString()
   receiveDate!: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Required when paymentMethod is CREDIT. ISO date-time before which the credit should be settled.',
+  })
+  @IsOptional()
+  @IsDateString()
+  creditDueDate?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

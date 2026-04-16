@@ -352,6 +352,7 @@ model Purchase {
   supplierId          String
   supplier            Supplier                @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   receiveDate         DateTime
+  creditDueDate       DateTime?
   notes               String?
   refNo               String?
   paymentMethod       PurchasePaymentMethod

@@ -25,7 +25,8 @@ export class PurchasesController {
   }
 
   @ApiOperation({
-    summary: 'Create purchase with line items (restaurant admin only)',
+    summary:
+      'Create purchase with line items (restaurant admin only). CREDIT purchases must include creditDueDate.',
   })
   @Post()
   create(@CurrentUser() actor: AuthUser, @Body() dto: CreatePurchaseDto) {

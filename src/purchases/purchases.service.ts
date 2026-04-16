@@ -40,6 +40,27 @@ export class PurchasesService {
 
   async create(actor: AuthUser, dto: CreatePurchaseDto) {
     const restaurantId = this.requireRestaurant(actor);
+    const isCreditPurchase = dto.paymentMethod === PurchasePaymentMethod.CREDIT;
+
+    if (isCreditPurchase && !dto.creditDueDate) {
+      throw new BadRequestException(
+        'creditDueDate is required when paymentMethod is CREDIT.',
+      );
+    }
+    if (!isCreditPurchase && dto.creditDueDate) {
+      throw new BadRequestException(
+        'creditDueDate is only allowed when paymentMethod is CREDIT.',
+      );
+    }
+    if (dto.creditDueDate) {
+      const receiveDate = new Date(dto.receiveDate);
+      const creditDueDate = new Date(dto.creditDueDate);
+      if (creditDueDate.getTime() < receiveDate.getTime()) {
+        throw new BadRequestException(
+          'creditDueDate must be on or after receiveDate.',
+        );
+      }
+    }
 
     const sum = dto.items.reduce((acc, line) => acc + line.total, 0);
     if (Math.abs(sum - dto.subTotal) > 0.01) {
@@ -71,6 +92,7 @@ export class PurchasesService {
         restaurantId,
         supplierId: dto.supplierId,
         receiveDate: new Date(dto.receiveDate),
+        creditDueDate: dto.creditDueDate ? new Date(dto.creditDueDate) : null,
         notes: dto.notes,
         refNo: dto.refNo,
         paymentMethod: dto.paymentMethod,
