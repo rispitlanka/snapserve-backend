@@ -15,6 +15,7 @@ import { getPublicErrorMessage } from '../common/utils/prisma-error-mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { PurchaseCreditSettlementDto } from './dto/credit-settlement.dto';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
+import { SavePurchaseDraftDto } from './dto/save-purchase-draft.dto';
 
 @Injectable()
 export class PurchasesService {
@@ -39,6 +40,172 @@ export class PurchasesService {
   }
 
   async create(actor: AuthUser, dto: CreatePurchaseDto) {
+    return this.createPostedPurchase(actor, dto);
+  }
+
+  async createDraft(actor: AuthUser, dto: SavePurchaseDraftDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    return (this.prisma as any).purchaseDraft.create({
+      data: {
+        restaurantId,
+        restaurantAdminId: actor.sub,
+        payload: (dto.payload ?? {}) as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  listDrafts(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    return (this.prisma as any).purchaseDraft.findMany({
+      where: { restaurantId },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
+  async getDraftById(actor: AuthUser, id: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const draft = await (this.prisma as any).purchaseDraft.findFirst({
+      where: { id, restaurantId },
+    });
+    if (!draft) {
+      throw new NotFoundException('Purchase draft not found.');
+    }
+    return draft;
+  }
+
+  async updateDraft(actor: AuthUser, id: string, dto: SavePurchaseDraftDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const existing = await (this.prisma as any).purchaseDraft.findFirst({
+      where: { id, restaurantId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Purchase draft not found.');
+    }
+    return (this.prisma as any).purchaseDraft.update({
+      where: { id },
+      data: {
+        payload: (dto.payload ?? {}) as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  async postDraft(actor: AuthUser, id: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const draft = await (this.prisma as any).purchaseDraft.findFirst({
+      where: { id, restaurantId },
+    });
+    if (!draft) {
+      throw new NotFoundException('Purchase draft not found.');
+    }
+
+    const dto = this.validateDraftPayloadForPosting(draft.payload);
+    const purchase = await this.createPostedPurchase(actor, dto);
+    await (this.prisma as any).purchaseDraft.delete({ where: { id: draft.id } });
+    return purchase;
+  }
+
+  private validateDraftPayloadForPosting(payload: Prisma.JsonValue): CreatePurchaseDto {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new BadRequestException(
+        'Draft payload is incomplete. Save valid purchase fields before posting.',
+      );
+    }
+    const raw = payload as Record<string, unknown>;
+
+    const requiredString = (key: string): string => {
+      const value = raw[key];
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        throw new BadRequestException(`${key} is required to post a draft.`);
+      }
+      return value;
+    };
+    const optionalString = (key: string): string | undefined => {
+      const value = raw[key];
+      if (value === undefined || value === null || value === '') {
+        return undefined;
+      }
+      if (typeof value !== 'string') {
+        throw new BadRequestException(`${key} must be a string.`);
+      }
+      return value;
+    };
+    const requiredNumber = (key: string): number => {
+      const value = raw[key];
+      if (typeof value !== 'number' || Number.isNaN(value)) {
+        throw new BadRequestException(`${key} is required to post a draft.`);
+      }
+      return value;
+    };
+
+    const paymentMethod = requiredString('paymentMethod');
+    if (
+      paymentMethod !== PurchasePaymentMethod.CASH &&
+      paymentMethod !== PurchasePaymentMethod.CREDIT
+    ) {
+      throw new BadRequestException(
+        'paymentMethod must be CASH or CREDIT to post a draft.',
+      );
+    }
+
+    const rawItems = raw.items;
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      throw new BadRequestException(
+        'items is required and must contain at least one line to post a draft.',
+      );
+    }
+
+    const items = rawItems.map((entry, idx) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new BadRequestException(`items[${idx}] must be an object.`);
+      }
+      const line = entry as Record<string, unknown>;
+      const readLineString = (key: string): string => {
+        const value = line[key];
+        if (typeof value !== 'string' || value.trim().length === 0) {
+          throw new BadRequestException(
+            `items[${idx}].${key} is required to post a draft.`,
+          );
+        }
+        return value;
+      };
+      const readLineNumber = (key: string): number => {
+        const value = line[key];
+        if (typeof value !== 'number' || Number.isNaN(value)) {
+          throw new BadRequestException(
+            `items[${idx}].${key} is required to post a draft.`,
+          );
+        }
+        return value;
+      };
+      const descriptionValue = line.description;
+      return {
+        inventoryItemId: readLineString('inventoryItemId'),
+        itemName: readLineString('itemName'),
+        quantity: readLineNumber('quantity'),
+        description:
+          descriptionValue === undefined || descriptionValue === null
+            ? undefined
+            : String(descriptionValue),
+        purchasePrice: readLineNumber('purchasePrice'),
+        sellingPrice: readLineNumber('sellingPrice'),
+        total: readLineNumber('total'),
+      };
+    });
+
+    return {
+      supplierId: requiredString('supplierId'),
+      receiveDate: requiredString('receiveDate'),
+      creditDueDate: optionalString('creditDueDate'),
+      notes: optionalString('notes'),
+      refNo: optionalString('refNo'),
+      paymentMethod,
+      subTotal: requiredNumber('subTotal'),
+      items,
+    };
+  }
+
+  private async createPostedPurchase(actor: AuthUser, dto: CreatePurchaseDto) {
     const restaurantId = this.requireRestaurant(actor);
     const isCreditPurchase = dto.paymentMethod === PurchasePaymentMethod.CREDIT;
 
@@ -92,6 +259,8 @@ export class PurchasesService {
         restaurantId,
         supplierId: dto.supplierId,
         receiveDate: new Date(dto.receiveDate),
+        // creditDueDate is present in schema but TS types may be stale in some tools,
+        // so we cast the data to avoid overly strict structural checks.
         creditDueDate: dto.creditDueDate ? new Date(dto.creditDueDate) : null,
         notes: dto.notes,
         refNo: dto.refNo,
@@ -113,14 +282,14 @@ export class PurchasesService {
             total: new Prisma.Decimal(line.total.toFixed(2)),
           })),
         },
-      },
+      } as any,
       include: {
         supplier: true,
         restaurantAdmin: { select: { id: true, name: true } },
         items: true,
         payments: true,
       },
-    });
+    }) as any;
 
     const ops: Prisma.PrismaPromise<unknown>[] = [];
     for (const pItem of purchase.items) {

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -8,6 +8,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PurchaseCreditSettlementDto } from './dto/credit-settlement.dto';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
+import { SavePurchaseDraftDto } from './dto/save-purchase-draft.dto';
 import { PurchasesService } from './purchases.service';
 
 @ApiTags('Purchases')
@@ -25,12 +26,120 @@ export class PurchasesController {
   }
 
   @ApiOperation({
+    summary: 'List purchase drafts for this restaurant',
+    description:
+      'Returns drafts (latest first) that can be resumed after unexpected page close/crash.',
+  })
+  @Get('drafts')
+  listDrafts(@CurrentUser() actor: AuthUser) {
+    return this.purchasesService.listDrafts(actor);
+  }
+
+  @ApiOperation({
+    summary: 'Get one purchase draft by id',
+    description: 'Loads a saved draft payload for form rehydration.',
+  })
+  @ApiParam({ name: 'id', description: 'Draft id' })
+  @Get('drafts/:id')
+  getDraft(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.purchasesService.getDraftById(actor, id);
+  }
+
+  @ApiOperation({
+    summary: 'Create purchase draft for autosave workflows',
+    description:
+      'Creates a new draft record. Payload can be partial/incomplete while user is typing.',
+  })
+  @ApiBody({
+    type: SavePurchaseDraftDto,
+    required: false,
+    examples: {
+      emptyDraft: {
+        summary: 'Create empty draft',
+        value: {},
+      },
+      partialDraft: {
+        summary: 'Create partial draft payload',
+        value: {
+          payload: {
+            supplierId: 'sup_123',
+            receiveDate: '2026-04-16T10:00:00.000Z',
+            paymentMethod: 'CREDIT',
+            notes: 'Initial draft from autosave',
+          },
+        },
+      },
+    },
+  })
+  @Post('drafts')
+  createDraft(@CurrentUser() actor: AuthUser, @Body() dto: SavePurchaseDraftDto) {
+    return this.purchasesService.createDraft(actor, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Update purchase draft payload',
+    description:
+      'Replaces draft payload with the latest form snapshot from frontend autosave.',
+  })
+  @ApiParam({ name: 'id', description: 'Draft id' })
+  @ApiBody({
+    type: SavePurchaseDraftDto,
+    required: false,
+    examples: {
+      autosaveSnapshot: {
+        summary: 'Autosave snapshot',
+        value: {
+          payload: {
+            supplierId: 'sup_123',
+            receiveDate: '2026-04-16T10:00:00.000Z',
+            paymentMethod: 'CREDIT',
+            creditDueDate: '2026-04-30T00:00:00.000Z',
+            subTotal: 1200,
+            items: [
+              {
+                inventoryItemId: 'inv_tomato',
+                itemName: 'Tomato',
+                quantity: 10,
+                purchasePrice: 80,
+                sellingPrice: 95,
+                total: 800,
+              },
+            ],
+          },
+        },
+      },
+    },
+  })
+  @Patch('drafts/:id')
+  updateDraft(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: SavePurchaseDraftDto,
+  ) {
+    return this.purchasesService.updateDraft(actor, id, dto);
+  }
+
+  @ApiOperation({
     summary:
       'Create purchase with line items (restaurant admin only). CREDIT purchases must include creditDueDate.',
+    description:
+      'Creates a finalized purchase immediately (updates stock and creates inventory movements). For autosave use draft endpoints.',
   })
   @Post()
   create(@CurrentUser() actor: AuthUser, @Body() dto: CreatePurchaseDto) {
     return this.purchasesService.create(actor, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Post a draft into a finalized purchase. This applies stock movements and deletes the draft.',
+    description:
+      'Validates draft payload as full CreatePurchase request, creates purchase, applies inventory changes, then removes the draft.',
+  })
+  @ApiParam({ name: 'id', description: 'Draft id to post' })
+  @Patch('drafts/:id/post')
+  postDraft(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.purchasesService.postDraft(actor, id);
   }
 
   @ApiOperation({

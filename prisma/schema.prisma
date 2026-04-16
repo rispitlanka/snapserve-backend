@@ -34,6 +34,7 @@ model Restaurant {
   brands           Brand[]
   inventoryItems   InventoryItem[]
   purchases        Purchase[]
+  purchaseDrafts   PurchaseDraft[]
   expenses         Expense[]
   orders           Order[]
   loyaltyTransactions CustomerLoyaltyTransaction[]
@@ -91,6 +92,7 @@ model User {
   restaurant       Restaurant?      @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
   refreshSessions  RefreshSession[]
   purchasesCreated Purchase[]       @relation("PurchaseCreator")
+  purchaseDrafts   PurchaseDraft[]  @relation("PurchaseDraftCreator")
   expensesCreated  Expense[]        @relation("ExpenseCreator")
   ordersPlaced     Order[]          @relation("OrderPlacedBy")
   ordersReceived   Order[]          @relation("OrderReceivedBy")
@@ -367,6 +369,17 @@ model Purchase {
   inventoryMovements  InventoryMovement[]
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
+}
+
+model PurchaseDraft {
+  id                String      @id @default(cuid())
+  restaurantId      String
+  restaurant        Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurantAdminId String
+  restaurantAdmin   User        @relation("PurchaseDraftCreator", fields: [restaurantAdminId], references: [id], onDelete: Restrict)
+  payload           Json        @default("{}")
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 }
 
 model PurchaseItem {
