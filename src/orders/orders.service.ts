@@ -18,6 +18,7 @@ import { getPublicErrorMessage } from '../common/utils/prisma-error-mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { CreditSettlementDto } from './dto/credit-settlement.dto';
+import { RefundOrderDto } from './dto/refund-order.dto';
 
 @Injectable()
 export class OrdersService {
@@ -777,6 +778,137 @@ export class OrdersService {
         data: { paymentStatus: newPaymentStatus },
       }),
     ]);
+
+    return this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      include: {
+        lines: { include: { addons: true } },
+        payments: true,
+        extraCharges: true,
+        placedBy: { select: { id: true, name: true } },
+        receivedBy: { select: { id: true, name: true } },
+        register: true,
+        customer: true,
+      },
+    });
+  }
+
+  /**
+   * Refund one or more order lines.
+   * - Increments OrderLine.returnedAmount (quantity-based)
+   * - Increments Order.returnedAmount (currency-based refund)
+   */
+  async refundOrder(actor: AuthUser, orderId: string, dto: RefundOrderDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      include: { lines: true, payments: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+    if (order.status === OrderStatus.VOIDED) {
+      throw new BadRequestException('Cannot refund a voided order.');
+    }
+    if (order.orderType !== OrderType.SALE) {
+      throw new BadRequestException('Only sale orders can be refunded.');
+    }
+
+    const lineById = new Map(order.lines.map((line) => [line.id, line]));
+    const lineQtyUpdates = new Map<string, Prisma.Decimal>();
+    let totalRefund = new Prisma.Decimal(0);
+
+    for (const item of dto.items) {
+      const line = lineById.get(item.orderLineId);
+      if (!line) {
+        throw new BadRequestException(
+          `Order line not found on this order: ${item.orderLineId}`,
+        );
+      }
+
+      const returnQty = new Prisma.Decimal(item.returnQty.toString());
+      if (returnQty.lte(0)) {
+        throw new BadRequestException('Return quantity must be greater than zero.');
+      }
+
+      const alreadyReturned = new Prisma.Decimal(line.returnedAmount.toString());
+      const previousPending = lineQtyUpdates.get(line.id) ?? new Prisma.Decimal(0);
+      const effectiveAlreadyReturned = alreadyReturned.add(previousPending);
+      const lineQty = new Prisma.Decimal(line.quantity.toString());
+      const availableQty = lineQty.sub(effectiveAlreadyReturned);
+
+      if (returnQty.gt(availableQty)) {
+        throw new BadRequestException(
+          `Return quantity exceeds available quantity for "${line.menuItemName}".`,
+        );
+      }
+
+      const unitPrice = new Prisma.Decimal(line.unitPrice.toString());
+      const computedReturnAmount = new Prisma.Decimal(
+        returnQty.mul(unitPrice).toFixed(2),
+      );
+      const requestedReturnAmount =
+        item.returnAmount !== undefined
+          ? new Prisma.Decimal(item.returnAmount.toFixed(2))
+          : computedReturnAmount;
+
+      if (!requestedReturnAmount.eq(computedReturnAmount)) {
+        throw new BadRequestException(
+          `Return amount mismatch for "${line.menuItemName}". Expected ${this.decimalToNumber(computedReturnAmount)}.`,
+        );
+      }
+
+      const lineRefundAmount =
+        item.refundAmount !== undefined
+          ? new Prisma.Decimal(item.refundAmount.toFixed(2))
+          : requestedReturnAmount;
+
+      if (lineRefundAmount.lt(0)) {
+        throw new BadRequestException('Refund amount cannot be negative.');
+      }
+      if (lineRefundAmount.gt(requestedReturnAmount)) {
+        throw new BadRequestException(
+          `Refund amount cannot exceed return amount for "${line.menuItemName}".`,
+        );
+      }
+
+      lineQtyUpdates.set(line.id, previousPending.add(returnQty));
+      totalRefund = totalRefund.add(lineRefundAmount);
+    }
+
+    if (totalRefund.lte(0)) {
+      throw new BadRequestException(
+        'Total refund amount must be greater than zero.',
+      );
+    }
+
+    const paidTotal = this.orderPaidTotal(order.payments);
+    const refundedTotal = new Prisma.Decimal(order.returnedAmount.toString());
+    const refundableBalance = paidTotal.sub(refundedTotal);
+
+    if (totalRefund.gt(refundableBalance)) {
+      throw new BadRequestException(
+        `Refund exceeds refundable balance (${this.decimalToNumber(refundableBalance)}).`,
+      );
+    }
+
+    const refundOps: Prisma.PrismaPromise<unknown>[] = [];
+    for (const [orderLineId, qtyDelta] of lineQtyUpdates) {
+      refundOps.push(
+        this.prisma.orderLine.update({
+          where: { id: orderLineId },
+          data: { returnedAmount: { increment: qtyDelta } },
+        }),
+      );
+    }
+    refundOps.push(
+      this.prisma.order.update({
+        where: { id: orderId },
+        data: { returnedAmount: { increment: totalRefund } },
+      }),
+    );
+
+    await this.prisma.$transaction(refundOps);
 
     return this.prisma.order.findFirst({
       where: { id: orderId, restaurantId },

@@ -17,6 +17,7 @@ import type { AuthUser } from '../common/types/auth-user.type';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { CreditSettlementDto } from './dto/credit-settlement.dto';
 import { MarkWasteDto } from './dto/mark-waste.dto';
+import { RefundOrderDto } from './dto/refund-order.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
@@ -98,5 +99,19 @@ export class OrdersController {
     @Body() dto: CreditSettlementDto,
   ) {
     return this.ordersService.settleCredit(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Refund returned items for an order. Updates line returned quantities and order refund total.',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Patch(':id/refund')
+  refund(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: RefundOrderDto,
+  ) {
+    return this.ordersService.refundOrder(actor, id, dto);
   }
 }
