@@ -44,6 +44,7 @@ model Restaurant {
   pettyCashOpenings PettyCashOpening[]
   pettyCashEntries  PettyCashEntry[]
   diningTables      DiningTable[]
+  orderAuditEvents  OrderAuditEvent[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 }
@@ -101,6 +102,8 @@ model User {
   ordersReceived   Order[]          @relation("OrderReceivedBy")
   ordersWaited     Order[]          @relation("OrderWaiter")
   ordersWasted     Order[]          @relation("OrderWastedBy")
+  ordersClosed     Order[]          @relation("OrderClosedBy")
+  orderAuditEvents OrderAuditEvent[]
   registerSessions CashierRegisterSession[]
   pettyCashOpenings PettyCashOpening[]
   pettyCashEntries  PettyCashEntry[]
@@ -415,7 +418,8 @@ model PurchasePayment {
 }
 
 enum OrderStatus {
-  COMPLETED
+  OPEN
+  CLOSED
   VOIDED
 }
 
@@ -474,9 +478,10 @@ model Order {
   id                   String              @id @default(cuid())
   invoiceId            String              @unique
   invoiceDate          DateTime            @default(now())
+  idempotencyKey       String?
   restaurantId         String
   restaurant           Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  status               OrderStatus         @default(COMPLETED)
+  status               OrderStatus         @default(OPEN)
   orderType            OrderType           @default(SALE)
   saleType             MenuType            @default(DINEIN)
   paymentStatus        OrderPaymentStatus
@@ -500,12 +505,16 @@ model Order {
   wastedAt             DateTime?
   wastedByUserId       String?
   wastedBy             User?               @relation("OrderWastedBy", fields: [wastedByUserId], references: [id], onDelete: SetNull)
+  closedAt             DateTime?
+  closedByUserId       String?
+  closedBy             User?               @relation("OrderClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
   customerName         String?
   customerMobile       String?
   tableId              String?
   table                DiningTable?        @relation(fields: [tableId], references: [id], onDelete: SetNull)
   waiterUserId         String?
   waiter               User?               @relation("OrderWaiter", fields: [waiterUserId], references: [id], onDelete: SetNull)
+  occupyingTable       DiningTable?        @relation("TableOccupiedByOrder")
   loyaltyPointsUsed    Decimal             @default(0) @db.Decimal(12, 2)
   loyaltyPointsEarned  Decimal             @default(0) @db.Decimal(12, 2)
   lines                OrderLine[]
@@ -513,10 +522,12 @@ model Order {
   extraCharges         OrderExtraCharge[]
   inventoryMovements   InventoryMovement[]
   loyaltyTransactions  CustomerLoyaltyTransaction[]
+  auditEvents          OrderAuditEvent[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
   @@index([restaurantId, tableId, createdAt])
+  @@unique([restaurantId, idempotencyKey])
 }
 
 model Register {
@@ -543,6 +554,9 @@ model DiningTable {
   restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   name         String
   isActive     Boolean     @default(true)
+  isOccupied   Boolean     @default(false)
+  occupiedOrderId String?  @unique
+  occupiedOrder Order?     @relation("TableOccupiedByOrder", fields: [occupiedOrderId], references: [id], onDelete: SetNull)
   orders       Order[]
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
@@ -628,6 +642,7 @@ model OrderLine {
   discount       Decimal         @db.Decimal(12, 2)
   netAmount      Decimal         @db.Decimal(12, 2)
   returnedAmount Decimal         @default(0) @db.Decimal(12, 3)
+  kotPrintedAt   DateTime?
   addons         OrderLineAddon[]
 }
 
@@ -672,5 +687,34 @@ model CustomerLoyaltyTransaction {
   createdAt    DateTime               @default(now())
 
   @@index([customerId, createdAt])
+  @@index([restaurantId, createdAt])
+}
+
+enum OrderAuditEventType {
+  OPENED
+  CLOSED
+  VOIDED
+  REFUNDED
+  CREDIT_SETTLED
+  TABLE_MOVED
+  TABLE_MERGED
+  KOT_PRINTED
+  SPLIT
+}
+
+model OrderAuditEvent {
+  id           String              @id @default(cuid())
+  orderId      String
+  order        Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  restaurantId String
+  restaurant   Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  actorUserId  String?
+  actor        User?               @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  eventType    OrderAuditEventType
+  note         String?
+  payload      Json?
+  createdAt    DateTime            @default(now())
+
+  @@index([orderId, createdAt])
   @@index([restaurantId, createdAt])
 }

@@ -8,6 +8,7 @@ import {
   CustomerLoyaltyTxnType,
   InventoryMovementKind,
   MenuType,
+  OrderAuditEventType,
   OrderPayMethod,
   OrderPaymentStatus,
   OrderStatus,
@@ -19,8 +20,13 @@ import type { AuthUser } from '../common/types/auth-user.type';
 import { getPublicErrorMessage } from '../common/utils/prisma-error-mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { CloseOrderDto } from './dto/close-order.dto';
 import { CreditSettlementDto } from './dto/credit-settlement.dto';
+import { MarkKotPrintedDto } from './dto/kot.dto';
+import { MergeOrdersDto } from './dto/merge-orders.dto';
+import { MoveTableDto } from './dto/move-table.dto';
 import { RefundOrderDto } from './dto/refund-order.dto';
+import { SplitOrderDto } from './dto/split-order.dto';
 
 @Injectable()
 export class OrdersService {
@@ -93,6 +99,58 @@ export class OrdersService {
     }
   }
 
+  private orderInclude = {
+    lines: { include: { addons: true } },
+    payments: true,
+    extraCharges: true,
+    placedBy: { select: { id: true, name: true } },
+    receivedBy: { select: { id: true, name: true } },
+    waiter: { select: { id: true, name: true } },
+    wastedBy: { select: { id: true, name: true } },
+    closedBy: { select: { id: true, name: true } },
+    register: true,
+    table: true,
+    customer: true,
+  } as const;
+
+  private createAuditEventOp(
+    orderId: string,
+    restaurantId: string,
+    actorUserId: string | null,
+    eventType: OrderAuditEventType,
+    note?: string,
+    payload?: Prisma.InputJsonValue,
+  ) {
+    return this.prisma.orderAuditEvent.create({
+      data: {
+        orderId,
+        restaurantId,
+        actorUserId: actorUserId ?? undefined,
+        eventType,
+        note,
+        payload,
+      },
+    });
+  }
+
+  private lockTableForOrderOp(tableId: string, orderId: string) {
+    return this.prisma.diningTable.updateMany({
+      where: {
+        id: tableId,
+        isActive: true,
+        occupiedOrderId: null,
+      },
+      data: { isOccupied: true, occupiedOrderId: orderId },
+    });
+  }
+
+  private releaseTableForOrderOp(tableId: string, orderId: string) {
+    return this.prisma.diningTable.updateMany({
+      where: { id: tableId, occupiedOrderId: orderId },
+      data: { isOccupied: false, occupiedOrderId: null },
+    });
+  }
+
   async create(actor: AuthUser, dto: CreateOrderDto) {
     const restaurantId = this.requireRestaurant(actor);
     if (!actor.registerId) {
@@ -119,6 +177,17 @@ export class OrdersService {
     await this.assertUserInRestaurant(placedByUserId, restaurantId);
     await this.assertUserInRestaurant(receivedByUserId, restaurantId);
 
+    const idempotencyKey = dto.idempotencyKey?.trim();
+    if (idempotencyKey) {
+      const existing = await this.prisma.order.findFirst({
+        where: { restaurantId, idempotencyKey },
+        include: this.orderInclude,
+      });
+      if (existing) {
+        return { order: existing, warnings: [] };
+      }
+    }
+
     let tableId: string | null = null;
     let waiterUserId: string | null = null;
     if (dto.saleType === MenuType.DINEIN) {
@@ -138,6 +207,21 @@ export class OrdersService {
       });
       if (!table || !table.isActive) {
         throw new BadRequestException('Table is not valid for this restaurant.');
+      }
+
+      const openTableBill = await this.prisma.order.findFirst({
+        where: {
+          restaurantId,
+          tableId: dto.tableId,
+          orderType: OrderType.SALE,
+          status: OrderStatus.OPEN,
+        },
+        select: { id: true },
+      });
+      if (openTableBill) {
+        throw new BadRequestException(
+          'Table is currently occupied by another open bill.',
+        );
       }
       await this.assertWaiterInRestaurant(dto.waiterUserId, restaurantId);
       tableId = dto.tableId;
@@ -295,12 +379,17 @@ export class OrdersService {
       }
     }
 
+    const shouldOpenBill =
+      dto.saleType === MenuType.DINEIN &&
+      dto.paymentStatus !== OrderPaymentStatus.PAID;
+
     const order = await this.prisma.order.create({
       data: {
         invoiceId: this.generateInvoiceId(),
         invoiceDate: new Date(),
+        idempotencyKey,
         restaurantId,
-        status: OrderStatus.COMPLETED,
+        status: shouldOpenBill ? OrderStatus.OPEN : OrderStatus.CLOSED,
         orderType: OrderType.SALE,
         saleType: dto.saleType,
         paymentStatus: dto.paymentStatus,
@@ -373,21 +462,15 @@ export class OrdersService {
           })),
         },
       },
-      include: {
-        lines: { include: { addons: true } },
-        payments: true,
-        extraCharges: true,
-        placedBy: { select: { id: true, name: true } },
-        receivedBy: { select: { id: true, name: true } },
-        waiter: { select: { id: true, name: true } },
-        wastedBy: { select: { id: true, name: true } },
-        register: true,
-        table: true,
-        customer: true,
-      },
+      include: this.orderInclude,
     });
 
     const stockOps: Prisma.PrismaPromise<unknown>[] = [];
+    if (shouldOpenBill && tableId) {
+      stockOps.push(
+        this.lockTableForOrderOp(tableId, order.id) as unknown as Prisma.PrismaPromise<unknown>,
+      );
+    }
     for (const [inventoryItemId, need] of consumption) {
       stockOps.push(
         this.prisma.inventoryItem.update({
@@ -456,8 +539,26 @@ export class OrdersService {
 
     try {
       if (stockOps.length > 0) {
-        await this.prisma.$transaction(stockOps);
+        const txResults = await this.prisma.$transaction(stockOps);
+        if (shouldOpenBill && tableId) {
+          const lockResult = txResults[0] as { count?: number };
+          if (lockResult.count !== undefined && lockResult.count !== 1) {
+            await this.prisma.order.delete({ where: { id: order.id } });
+            throw new BadRequestException(
+              'Table is currently occupied by another open bill.',
+            );
+          }
+        }
       }
+      await this.prisma.orderAuditEvent.create({
+        data: {
+          orderId: order.id,
+          restaurantId,
+          actorUserId: actor.sub,
+          eventType: OrderAuditEventType.OPENED,
+          note: shouldOpenBill ? 'Bill opened' : 'Order created and closed',
+        },
+      });
     } catch (err) {
       await this.prisma.order.delete({ where: { id: order.id } });
       throw new BadRequestException(
@@ -472,18 +573,7 @@ export class OrdersService {
     const restaurantId = this.requireRestaurant(actor);
     return this.prisma.order.findMany({
       where: { restaurantId },
-      include: {
-        lines: { include: { addons: true } },
-        payments: true,
-        extraCharges: true,
-        placedBy: { select: { id: true, name: true } },
-        receivedBy: { select: { id: true, name: true } },
-        waiter: { select: { id: true, name: true } },
-        wastedBy: { select: { id: true, name: true } },
-        register: true,
-        table: true,
-        customer: true,
-      },
+      include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -494,18 +584,9 @@ export class OrdersService {
       where: {
         restaurantId,
         orderType: OrderType.SALE,
+        status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
       },
-      include: {
-        lines: { include: { addons: true } },
-        payments: true,
-        extraCharges: true,
-        placedBy: { select: { id: true, name: true } },
-        receivedBy: { select: { id: true, name: true } },
-        waiter: { select: { id: true, name: true } },
-        register: true,
-        table: true,
-        customer: true,
-      },
+      include: this.orderInclude,
       orderBy: { invoiceDate: 'desc' },
     });
 
@@ -558,7 +639,7 @@ export class OrdersService {
       where: {
         restaurantId,
         orderType: OrderType.SALE,
-        status: OrderStatus.COMPLETED,
+        status: OrderStatus.CLOSED,
         invoiceDate: {
           gte: start,
           lt: end,
@@ -699,19 +780,19 @@ export class OrdersService {
       this.prisma.order.update({
         where: { id: orderId },
         data: { status: OrderStatus.VOIDED },
-        include: {
-          lines: { include: { addons: true } },
-          payments: true,
-          extraCharges: true,
-          placedBy: { select: { id: true, name: true } },
-          receivedBy: { select: { id: true, name: true } },
-          waiter: { select: { id: true, name: true } },
-          wastedBy: { select: { id: true, name: true } },
-          register: true,
-          table: true,
-          customer: true,
-        },
+        include: this.orderInclude,
       }),
+    );
+    if (existing.tableId) {
+      voidOps.push(this.releaseTableForOrderOp(existing.tableId, orderId));
+    }
+    voidOps.push(
+      this.createAuditEventOp(
+        orderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.VOIDED,
+      ),
     );
 
     const results = await this.prisma.$transaction(voidOps);
@@ -749,28 +830,36 @@ export class OrdersService {
       );
     }
 
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: {
-        orderType: OrderType.WASTE,
-        wasteReason: reason.trim(),
-        wastedAt: new Date(),
-        wastedByUserId: actor.sub,
-        paymentStatus: OrderPaymentStatus.PENDING,
-      },
-      include: {
-        lines: { include: { addons: true } },
-        payments: true,
-        extraCharges: true,
-        placedBy: { select: { id: true, name: true } },
-        receivedBy: { select: { id: true, name: true } },
-        waiter: { select: { id: true, name: true } },
-        wastedBy: { select: { id: true, name: true } },
-        register: true,
-        table: true,
-        customer: true,
-      },
-    });
+    const ops: Prisma.PrismaPromise<unknown>[] = [];
+    ops.push(
+      this.prisma.order.update({
+        where: { id: orderId },
+        data: {
+          orderType: OrderType.WASTE,
+          wasteReason: reason.trim(),
+          wastedAt: new Date(),
+          wastedByUserId: actor.sub,
+          paymentStatus: OrderPaymentStatus.PENDING,
+        },
+        include: this.orderInclude,
+      }),
+    );
+    if (existing.tableId) {
+      ops.push(this.releaseTableForOrderOp(existing.tableId, orderId));
+    }
+    ops.push(
+      this.createAuditEventOp(
+        orderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.VOIDED,
+        reason.trim(),
+      ),
+    );
+    const results = await this.prisma.$transaction(ops);
+    return results[results.length - 1] as Awaited<
+      ReturnType<typeof this.prisma.order.update>
+    >;
   }
 
   /**
@@ -825,7 +914,7 @@ export class OrdersService {
       ? OrderPaymentStatus.PAID
       : OrderPaymentStatus.CREDIT;
 
-    await this.prisma.$transaction([
+    const settleOps: Prisma.PrismaPromise<unknown>[] = [
       this.prisma.orderPayment.create({
         data: {
           orderId,
@@ -835,23 +924,57 @@ export class OrdersService {
       }),
       this.prisma.order.update({
         where: { id: orderId },
-        data: { paymentStatus: newPaymentStatus },
+        data: {
+          paymentStatus: newPaymentStatus,
+          status:
+            order.status === OrderStatus.OPEN &&
+            newPaymentStatus === OrderPaymentStatus.PAID
+              ? OrderStatus.CLOSED
+              : undefined,
+          closedAt:
+            order.status === OrderStatus.OPEN &&
+            newPaymentStatus === OrderPaymentStatus.PAID
+              ? new Date()
+              : undefined,
+          closedByUserId:
+            order.status === OrderStatus.OPEN &&
+            newPaymentStatus === OrderPaymentStatus.PAID
+              ? actor.sub
+              : undefined,
+        },
       }),
-    ]);
+    ];
+    settleOps.push(
+      this.createAuditEventOp(
+        orderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.CREDIT_SETTLED,
+        undefined,
+        { amount: Number(payAmount.toFixed(2)) },
+      ),
+    );
+    if (
+      order.status === OrderStatus.OPEN &&
+      newPaymentStatus === OrderPaymentStatus.PAID &&
+      order.tableId
+    ) {
+      settleOps.push(this.releaseTableForOrderOp(order.tableId, orderId));
+      settleOps.push(
+        this.createAuditEventOp(
+          orderId,
+          restaurantId,
+          actor.sub,
+          OrderAuditEventType.CLOSED,
+          'Closed automatically after full settlement',
+        ),
+      );
+    }
+    await this.prisma.$transaction(settleOps);
 
     return this.prisma.order.findFirst({
       where: { id: orderId, restaurantId },
-      include: {
-        lines: { include: { addons: true } },
-        payments: true,
-        extraCharges: true,
-        placedBy: { select: { id: true, name: true } },
-        receivedBy: { select: { id: true, name: true } },
-        waiter: { select: { id: true, name: true } },
-        register: true,
-        table: true,
-        customer: true,
-      },
+      include: this.orderInclude,
     });
   }
 
@@ -969,21 +1092,391 @@ export class OrdersService {
         data: { returnedAmount: { increment: totalRefund } },
       }),
     );
+    refundOps.push(
+      this.createAuditEventOp(
+        orderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.REFUNDED,
+        undefined,
+        { amount: Number(totalRefund.toFixed(2)) },
+      ),
+    );
 
     await this.prisma.$transaction(refundOps);
 
     return this.prisma.order.findFirst({
       where: { id: orderId, restaurantId },
-      include: {
-        lines: { include: { addons: true } },
-        payments: true,
-        extraCharges: true,
-        placedBy: { select: { id: true, name: true } },
-        receivedBy: { select: { id: true, name: true } },
-        waiter: { select: { id: true, name: true } },
-        register: true,
-        table: true,
-        customer: true,
+      include: this.orderInclude,
+    });
+  }
+
+  async closeOrder(actor: AuthUser, orderId: string, dto: CloseOrderDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      select: {
+        id: true,
+        status: true,
+        paymentStatus: true,
+        orderType: true,
+        tableId: true,
+      },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+    if (order.status === OrderStatus.VOIDED) {
+      throw new BadRequestException('Cannot close a voided order.');
+    }
+    if (order.status === OrderStatus.CLOSED) {
+      throw new BadRequestException('Order is already closed.');
+    }
+    if (!dto.force && order.paymentStatus !== OrderPaymentStatus.PAID) {
+      throw new BadRequestException(
+        'Order can be closed only when fully paid (or use force=true).',
+      );
+    }
+
+    const ops: Prisma.PrismaPromise<unknown>[] = [
+      this.prisma.order.update({
+        where: { id: orderId },
+        data: {
+          status: OrderStatus.CLOSED,
+          closedAt: new Date(),
+          closedByUserId: actor.sub,
+        },
+        include: this.orderInclude,
+      }),
+      this.createAuditEventOp(
+        orderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.CLOSED,
+        dto.force ? 'Closed with force override' : 'Closed after payment',
+      ),
+    ];
+    if (order.tableId) {
+      ops.push(this.releaseTableForOrderOp(order.tableId, orderId));
+    }
+    const results = await this.prisma.$transaction(ops);
+    return results[0];
+  }
+
+  async moveTable(actor: AuthUser, orderId: string, dto: MoveTableDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      select: { id: true, tableId: true, status: true, saleType: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+    if (order.saleType !== MenuType.DINEIN || order.status !== OrderStatus.OPEN) {
+      throw new BadRequestException('Only open dine-in bills can move tables.');
+    }
+    if (!order.tableId) {
+      throw new BadRequestException('Order has no table assigned.');
+    }
+    if (order.tableId === dto.tableId) {
+      return this.prisma.order.findFirst({
+        where: { id: orderId, restaurantId },
+        include: this.orderInclude,
+      });
+    }
+    const target = await this.prisma.diningTable.findFirst({
+      where: { id: dto.tableId, restaurantId, isActive: true },
+      select: { id: true },
+    });
+    if (!target) {
+      throw new BadRequestException('Destination table is invalid.');
+    }
+
+    const lock = await this.lockTableForOrderOp(dto.tableId, orderId);
+    if (lock.count !== 1) {
+      throw new BadRequestException('Destination table is already occupied.');
+    }
+    const results = await this.prisma.$transaction([
+      this.prisma.order.update({
+        where: { id: orderId },
+        data: { tableId: dto.tableId },
+        include: this.orderInclude,
+      }),
+      this.releaseTableForOrderOp(order.tableId, orderId),
+      this.createAuditEventOp(
+        orderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.TABLE_MOVED,
+        undefined,
+        { fromTableId: order.tableId, toTableId: dto.tableId },
+      ),
+    ]);
+    return results[0];
+  }
+
+  async mergeOrders(actor: AuthUser, sourceOrderId: string, dto: MergeOrdersDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    if (sourceOrderId === dto.targetOrderId) {
+      throw new BadRequestException('Source and target orders cannot be same.');
+    }
+    const [source, target] = await Promise.all([
+      this.prisma.order.findFirst({
+        where: { id: sourceOrderId, restaurantId },
+        include: { lines: { include: { addons: true } }, payments: true, extraCharges: true },
+      }),
+      this.prisma.order.findFirst({
+        where: { id: dto.targetOrderId, restaurantId },
+        select: { id: true, status: true, saleType: true, tableId: true },
+      }),
+    ]);
+    if (!source || !target) {
+      throw new NotFoundException('Source or target order not found.');
+    }
+    if (
+      source.status !== OrderStatus.OPEN ||
+      target.status !== OrderStatus.OPEN ||
+      source.saleType !== MenuType.DINEIN ||
+      target.saleType !== MenuType.DINEIN
+    ) {
+      throw new BadRequestException('Only open dine-in bills can be merged.');
+    }
+
+    const sourceTotal = source.lines.reduce(
+      (sum, l) => sum.add(new Prisma.Decimal(l.netAmount.toString())),
+      new Prisma.Decimal(0),
+    );
+    const sourceBillTotal = new Prisma.Decimal(source.billTotal.toString());
+    const sourceVat = new Prisma.Decimal(source.vatAmount.toString());
+    const sourceReturned = new Prisma.Decimal(source.returnedAmount.toString());
+
+    await this.prisma.$transaction([
+      this.prisma.orderLine.updateMany({
+        where: { orderId: sourceOrderId },
+        data: { orderId: target.id },
+      }),
+      this.prisma.orderPayment.updateMany({
+        where: { orderId: sourceOrderId },
+        data: { orderId: target.id },
+      }),
+      this.prisma.orderExtraCharge.updateMany({
+        where: { orderId: sourceOrderId },
+        data: { orderId: target.id },
+      }),
+      this.prisma.order.update({
+        where: { id: target.id },
+        data: {
+          totalAmount: { increment: sourceTotal },
+          billTotal: { increment: sourceBillTotal },
+          vatAmount: { increment: sourceVat },
+          returnedAmount: { increment: sourceReturned },
+        },
+      }),
+      this.prisma.order.update({
+        where: { id: sourceOrderId },
+        data: {
+          status: OrderStatus.CLOSED,
+          closedAt: new Date(),
+          closedByUserId: actor.sub,
+          remarks: source.remarks
+            ? `${source.remarks} [merged into ${target.id}]`
+            : `Merged into ${target.id}`,
+        },
+      }),
+      this.createAuditEventOp(
+        sourceOrderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.TABLE_MERGED,
+        'Merged source bill into target',
+        { targetOrderId: target.id },
+      ),
+      this.createAuditEventOp(
+        target.id,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.TABLE_MERGED,
+        'Merged another bill into this target',
+        { sourceOrderId },
+      ),
+      ...(source.tableId
+        ? [this.releaseTableForOrderOp(source.tableId, sourceOrderId)]
+        : []),
+    ]);
+
+    return this.prisma.order.findFirst({
+      where: { id: target.id, restaurantId },
+      include: this.orderInclude,
+    });
+  }
+
+  async splitOrder(actor: AuthUser, orderId: string, dto: SplitOrderDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const source = await this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      include: { lines: { include: { addons: true } } },
+    });
+    if (!source) {
+      throw new NotFoundException('Order not found.');
+    }
+    if (source.status !== OrderStatus.OPEN) {
+      throw new BadRequestException('Only open bills can be split.');
+    }
+    const lineSet = new Set(dto.orderLineIds);
+    const splitLines = source.lines.filter((l) => lineSet.has(l.id));
+    if (splitLines.length === 0) {
+      throw new BadRequestException('No valid lines found to split.');
+    }
+    if (splitLines.length === source.lines.length) {
+      throw new BadRequestException('Cannot split all lines. Use move table instead.');
+    }
+
+    const newTableId = dto.tableId ?? source.tableId ?? undefined;
+    if (dto.tableId) {
+      const lock = await this.lockTableForOrderOp(dto.tableId, 'LOCK_TEMP');
+      if (lock.count !== 1) {
+        throw new BadRequestException('Destination table is already occupied.');
+      }
+      await this.releaseTableForOrderOp(dto.tableId, 'LOCK_TEMP');
+    }
+
+    const splitTotal = splitLines.reduce(
+      (sum, l) => sum.add(new Prisma.Decimal(l.netAmount.toString())),
+      new Prisma.Decimal(0),
+    );
+
+    const newOrder = await this.prisma.order.create({
+      data: {
+        invoiceId: this.generateInvoiceId(),
+        invoiceDate: new Date(),
+        restaurantId,
+        status: OrderStatus.OPEN,
+        orderType: OrderType.SALE,
+        saleType: source.saleType,
+        paymentStatus: OrderPaymentStatus.PENDING,
+        billTotal: splitTotal,
+        vatAmount: new Prisma.Decimal(0),
+        serviceChargePercent: source.serviceChargePercent,
+        totalAmount: splitTotal,
+        remarks: `Split from ${source.invoiceId}`,
+        registerId: source.registerId,
+        tableId: newTableId,
+        waiterUserId: source.waiterUserId,
+        placedByUserId: source.placedByUserId,
+        receivedByUserId: source.receivedByUserId,
+        lines: {
+          create: splitLines.map((line) => ({
+            menuItemId: line.menuItemId,
+            menuItemName: line.menuItemName,
+            variantId: line.variantId,
+            variantName: line.variantName,
+            unitPrice: line.unitPrice,
+            quantity: line.quantity,
+            discount: line.discount,
+            netAmount: line.netAmount,
+            returnedAmount: line.returnedAmount,
+            addons: {
+              create: line.addons.map((a) => ({
+                addonId: a.addonId,
+                addonName: a.addonName,
+                addonPrice: a.addonPrice,
+                quantity: a.quantity,
+              })),
+            },
+          })),
+        },
+      },
+      include: this.orderInclude,
+    });
+
+    const lockOps: Prisma.PrismaPromise<unknown>[] = [];
+    if (newTableId) {
+      lockOps.push(this.lockTableForOrderOp(newTableId, newOrder.id));
+    }
+    lockOps.push(
+      this.prisma.orderLine.deleteMany({
+        where: { id: { in: splitLines.map((l) => l.id) } },
+      }),
+    );
+    lockOps.push(
+      this.prisma.order.update({
+        where: { id: source.id },
+        data: { totalAmount: { decrement: splitTotal }, billTotal: { decrement: splitTotal } },
+      }),
+    );
+    lockOps.push(
+      this.createAuditEventOp(
+        source.id,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.SPLIT,
+        undefined,
+        { newOrderId: newOrder.id, lineCount: splitLines.length },
+      ),
+    );
+    lockOps.push(
+      this.createAuditEventOp(
+        newOrder.id,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.SPLIT,
+        undefined,
+        { sourceOrderId: source.id, lineCount: splitLines.length },
+      ),
+    );
+    const splitResults = await this.prisma.$transaction(lockOps);
+    if (newTableId) {
+      const lock = splitResults[0] as { count?: number };
+      if (lock.count !== undefined && lock.count !== 1) {
+        await this.prisma.order.delete({ where: { id: newOrder.id } });
+        throw new BadRequestException('Destination table is already occupied.');
+      }
+    }
+
+    return newOrder;
+  }
+
+  async markKotPrinted(actor: AuthUser, orderId: string, dto: MarkKotPrintedDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      select: { id: true, status: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+    if (order.status === OrderStatus.VOIDED) {
+      throw new BadRequestException('Cannot print KOT for a voided order.');
+    }
+    const where: Prisma.OrderLineWhereInput = {
+      orderId,
+      ...(dto.orderLineIds?.length
+        ? { id: { in: dto.orderLineIds } }
+        : {}),
+    };
+    await this.prisma.$transaction([
+      this.prisma.orderLine.updateMany({
+        where,
+        data: { kotPrintedAt: new Date() },
+      }),
+      this.createAuditEventOp(
+        orderId,
+        restaurantId,
+        actor.sub,
+        OrderAuditEventType.KOT_PRINTED,
+        undefined,
+        { lineIds: dto.orderLineIds ?? null },
+      ),
+    ]);
+
+    return this.prisma.orderLine.findMany({
+      where,
+      select: {
+        id: true,
+        menuItemName: true,
+        variantName: true,
+        quantity: true,
+        kotPrintedAt: true,
       },
     });
   }

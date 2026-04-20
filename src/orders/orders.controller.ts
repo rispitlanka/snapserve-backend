@@ -15,9 +15,14 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { CloseOrderDto } from './dto/close-order.dto';
 import { CreditSettlementDto } from './dto/credit-settlement.dto';
+import { MarkKotPrintedDto } from './dto/kot.dto';
 import { MarkWasteDto } from './dto/mark-waste.dto';
+import { MergeOrdersDto } from './dto/merge-orders.dto';
+import { MoveTableDto } from './dto/move-table.dto';
 import { RefundOrderDto } from './dto/refund-order.dto';
+import { SplitOrderDto } from './dto/split-order.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
@@ -113,5 +118,73 @@ export class OrdersController {
     @Body() dto: RefundOrderDto,
   ) {
     return this.ordersService.refundOrder(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Close an open bill. By default requires paymentStatus=PAID unless force=true (admin only).',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Patch(':id/close')
+  closeOrder(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: CloseOrderDto,
+  ) {
+    return this.ordersService.closeOrder(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Move an open dine-in bill to another available table',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Patch(':id/move-table')
+  moveTable(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: MoveTableDto,
+  ) {
+    return this.ordersService.moveTable(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Merge one open dine-in bill into another open dine-in bill and close the source bill',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Patch(':id/merge')
+  mergeOrders(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: MergeOrdersDto,
+  ) {
+    return this.ordersService.mergeOrders(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Split selected lines from an open bill into a new open bill',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Patch(':id/split')
+  splitOrder(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: SplitOrderDto,
+  ) {
+    return this.ordersService.splitOrder(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Mark order lines as KOT printed and return kitchen-facing lines for the bill',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
+  @Patch(':id/kot/print')
+  markKotPrinted(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: MarkKotPrintedDto,
+  ) {
+    return this.ordersService.markKotPrinted(actor, id, dto);
   }
 }

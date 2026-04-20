@@ -258,4 +258,12 @@ export class CreateOrderDto {
   @IsOptional()
   @IsString()
   receivedByUserId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Client generated idempotency key to prevent duplicate orders on retries',
+  })
+  @IsOptional()
+  @IsString()
+  idempotencyKey?: string;
 }

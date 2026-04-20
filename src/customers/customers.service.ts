@@ -98,7 +98,7 @@ export class CustomersService {
         restaurantId,
         customerId,
         orderType: OrderType.SALE,
-        status: OrderStatus.COMPLETED,
+        status: OrderStatus.CLOSED,
       },
       include: {
         lines: { include: { addons: true } },
@@ -158,7 +158,7 @@ export class CustomersService {
         restaurantId,
         customerId,
         orderType: OrderType.SALE,
-        status: OrderStatus.COMPLETED,
+        status: OrderStatus.CLOSED,
       },
       include: { payments: { orderBy: { createdAt: 'asc' } } },
       orderBy: { invoiceDate: 'asc' },
