@@ -15,6 +15,7 @@ import { RegistersModule } from './registers/registers.module';
 import { PettyCashModule } from './petty-cash/petty-cash.module';
 import { KeepAliveService } from './keep-alive.service';
 import { SuppliersModule } from './suppliers/suppliers.module';
+import { TablesModule } from './tables/tables.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -32,7 +33,8 @@ import { UsersModule } from './users/users.module';
     ExpensesModule,
     OrdersModule,
     RegistersModule,
-      PettyCashModule,
+    PettyCashModule,
+    TablesModule,
   ],
   controllers: [AppController],
   providers: [AppService, KeepAliveService],

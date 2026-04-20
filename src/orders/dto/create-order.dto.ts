@@ -190,6 +190,20 @@ export class CreateOrderDto {
   saleType!: MenuType;
 
   @ApiPropertyOptional({
+    description: 'Table id for dine-in orders',
+  })
+  @IsOptional()
+  @IsString()
+  tableId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Waiter user id for dine-in orders',
+  })
+  @IsOptional()
+  @IsString()
+  waiterUserId?: string;
+
+  @ApiPropertyOptional({
     description: 'Total returned amount in currency for this order',
     default: 0,
   })

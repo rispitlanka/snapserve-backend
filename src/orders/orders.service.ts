@@ -7,11 +7,13 @@ import {
 import {
   CustomerLoyaltyTxnType,
   InventoryMovementKind,
+  MenuType,
   OrderPayMethod,
   OrderPaymentStatus,
   OrderStatus,
   OrderType,
   Prisma,
+  Role,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { getPublicErrorMessage } from '../common/utils/prisma-error-mapper';
@@ -76,6 +78,21 @@ export class OrdersService {
     }
   }
 
+  private async assertWaiterInRestaurant(
+    waiterUserId: string,
+    restaurantId: string,
+  ): Promise<void> {
+    const waiter = await this.prisma.user.findFirst({
+      where: { id: waiterUserId, restaurantId },
+      select: { id: true, role: true },
+    });
+    if (!waiter || waiter.role !== Role.WAITER) {
+      throw new BadRequestException(
+        'Waiter is not valid for this restaurant.',
+      );
+    }
+  }
+
   async create(actor: AuthUser, dto: CreateOrderDto) {
     const restaurantId = this.requireRestaurant(actor);
     if (!actor.registerId) {
@@ -101,6 +118,35 @@ export class OrdersService {
     const receivedByUserId = dto.receivedByUserId ?? actor.sub;
     await this.assertUserInRestaurant(placedByUserId, restaurantId);
     await this.assertUserInRestaurant(receivedByUserId, restaurantId);
+
+    let tableId: string | null = null;
+    let waiterUserId: string | null = null;
+    if (dto.saleType === MenuType.DINEIN) {
+      if (!dto.tableId) {
+        throw new BadRequestException(
+          'tableId is required for dine-in orders.',
+        );
+      }
+      if (!dto.waiterUserId) {
+        throw new BadRequestException(
+          'waiterUserId is required for dine-in orders.',
+        );
+      }
+      const table = await this.prisma.diningTable.findFirst({
+        where: { id: dto.tableId, restaurantId },
+        select: { id: true, isActive: true },
+      });
+      if (!table || !table.isActive) {
+        throw new BadRequestException('Table is not valid for this restaurant.');
+      }
+      await this.assertWaiterInRestaurant(dto.waiterUserId, restaurantId);
+      tableId = dto.tableId;
+      waiterUserId = dto.waiterUserId;
+    } else if (dto.tableId || dto.waiterUserId) {
+      throw new BadRequestException(
+        'tableId and waiterUserId are allowed only for dine-in orders.',
+      );
+    }
 
     let customerForLoyalty:
       | { id: string; loyaltyPoints: Prisma.Decimal }
@@ -274,6 +320,8 @@ export class OrdersService {
         ),
         remarks: dto.remarks,
         registerId: actor.registerId,
+        tableId,
+        waiterUserId,
         placedByUserId,
         receivedByUserId,
         customerId: dto.customer?.id,
@@ -331,8 +379,10 @@ export class OrdersService {
         extraCharges: true,
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
+        waiter: { select: { id: true, name: true } },
         wastedBy: { select: { id: true, name: true } },
         register: true,
+        table: true,
         customer: true,
       },
     });
@@ -428,8 +478,10 @@ export class OrdersService {
         extraCharges: true,
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
+        waiter: { select: { id: true, name: true } },
         wastedBy: { select: { id: true, name: true } },
         register: true,
+        table: true,
         customer: true,
       },
       orderBy: { createdAt: 'desc' },
@@ -449,7 +501,9 @@ export class OrdersService {
         extraCharges: true,
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
+        waiter: { select: { id: true, name: true } },
         register: true,
+        table: true,
         customer: true,
       },
       orderBy: { invoiceDate: 'desc' },
@@ -483,8 +537,10 @@ export class OrdersService {
           extraCharges: s.extraCharges,
           placedBy: s.placedBy,
           receivedBy: s.receivedBy,
+          waiter: s.waiter,
           customer: s.customer,
           register: s.register,
+          table: s.table,
           paymentStatus: s.paymentStatus,
         },
       };
@@ -649,8 +705,10 @@ export class OrdersService {
           extraCharges: true,
           placedBy: { select: { id: true, name: true } },
           receivedBy: { select: { id: true, name: true } },
+          waiter: { select: { id: true, name: true } },
           wastedBy: { select: { id: true, name: true } },
           register: true,
+          table: true,
           customer: true,
         },
       }),
@@ -706,8 +764,10 @@ export class OrdersService {
         extraCharges: true,
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
+        waiter: { select: { id: true, name: true } },
         wastedBy: { select: { id: true, name: true } },
         register: true,
+        table: true,
         customer: true,
       },
     });
@@ -787,7 +847,9 @@ export class OrdersService {
         extraCharges: true,
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
+        waiter: { select: { id: true, name: true } },
         register: true,
+        table: true,
         customer: true,
       },
     });
@@ -918,7 +980,9 @@ export class OrdersService {
         extraCharges: true,
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
+        waiter: { select: { id: true, name: true } },
         register: true,
+        table: true,
         customer: true,
       },
     });

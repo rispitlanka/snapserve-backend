@@ -43,6 +43,7 @@ model Restaurant {
   inventoryMovements InventoryMovement[]
   pettyCashOpenings PettyCashOpening[]
   pettyCashEntries  PettyCashEntry[]
+  diningTables      DiningTable[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 }
@@ -98,6 +99,7 @@ model User {
   expensesCreated  Expense[]        @relation("ExpenseCreator")
   ordersPlaced     Order[]          @relation("OrderPlacedBy")
   ordersReceived   Order[]          @relation("OrderReceivedBy")
+  ordersWaited     Order[]          @relation("OrderWaiter")
   ordersWasted     Order[]          @relation("OrderWastedBy")
   registerSessions CashierRegisterSession[]
   pettyCashOpenings PettyCashOpening[]
@@ -180,6 +182,7 @@ enum VariantCategory {
 enum MenuType {
   DINEIN
   TAKE_AWAY
+  DELIVERY
 }
 
 model MenuCategory {
@@ -499,6 +502,10 @@ model Order {
   wastedBy             User?               @relation("OrderWastedBy", fields: [wastedByUserId], references: [id], onDelete: SetNull)
   customerName         String?
   customerMobile       String?
+  tableId              String?
+  table                DiningTable?        @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  waiterUserId         String?
+  waiter               User?               @relation("OrderWaiter", fields: [waiterUserId], references: [id], onDelete: SetNull)
   loyaltyPointsUsed    Decimal             @default(0) @db.Decimal(12, 2)
   loyaltyPointsEarned  Decimal             @default(0) @db.Decimal(12, 2)
   lines                OrderLine[]
@@ -508,6 +515,8 @@ model Order {
   loyaltyTransactions  CustomerLoyaltyTransaction[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
+
+  @@index([restaurantId, tableId, createdAt])
 }
 
 model Register {
@@ -524,6 +533,19 @@ model Register {
   pettyCashEntries    PettyCashEntry[]
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
+
+  @@unique([restaurantId, name])
+}
+
+model DiningTable {
+  id           String      @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  isActive     Boolean     @default(true)
+  orders       Order[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   @@unique([restaurantId, name])
 }
