@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
 import { UpdateLoyaltySettingsDto } from './dto/update-loyalty-settings.dto';
 import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
+import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 
 @Injectable()
 export class RestaurantsService {
@@ -27,8 +28,21 @@ export class RestaurantsService {
       return await this.prisma.restaurant.create({
         data: {
           id: dto.id,
-          name: dto.name,
+          name: dto.displayName,
+          restaurantType: dto.restaurantType,
+          logoUrl: dto.logoUrl ?? null,
+          addressLine1: dto.addressLine1 ?? null,
+          addressLine2: dto.addressLine2 ?? null,
+          city: dto.city ?? null,
+          province: dto.province ?? null,
+          postalCode: dto.postalCode ?? null,
+          country: dto.country ?? null,
           mobileNumber: dto.mobileNumber ?? null,
+          email: dto.email ?? null,
+          website: dto.website ?? null,
+          businessRegistrationNumber:
+            dto.businessRegistrationNumber ?? null,
+          taxId: dto.taxId ?? null,
           isActive: dto.isActive ?? true,
         },
       });
@@ -63,11 +77,65 @@ export class RestaurantsService {
     return this.prisma.restaurant.update({
       where: { id },
       data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.displayName !== undefined ? { name: dto.displayName } : {}),
+        ...(dto.restaurantType !== undefined
+          ? { restaurantType: dto.restaurantType }
+          : {}),
+        ...(dto.logoUrl !== undefined ? { logoUrl: dto.logoUrl } : {}),
+        ...(dto.addressLine1 !== undefined
+          ? { addressLine1: dto.addressLine1 }
+          : {}),
+        ...(dto.addressLine2 !== undefined
+          ? { addressLine2: dto.addressLine2 }
+          : {}),
+        ...(dto.city !== undefined ? { city: dto.city } : {}),
+        ...(dto.province !== undefined ? { province: dto.province } : {}),
+        ...(dto.postalCode !== undefined ? { postalCode: dto.postalCode } : {}),
+        ...(dto.country !== undefined ? { country: dto.country } : {}),
         ...(dto.mobileNumber !== undefined
           ? { mobileNumber: dto.mobileNumber }
           : {}),
+        ...(dto.email !== undefined ? { email: dto.email } : {}),
+        ...(dto.website !== undefined ? { website: dto.website } : {}),
+        ...(dto.businessRegistrationNumber !== undefined
+          ? { businessRegistrationNumber: dto.businessRegistrationNumber }
+          : {}),
+        ...(dto.taxId !== undefined ? { taxId: dto.taxId } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+    });
+  }
+
+  async updateProfile(actor: AuthUser, dto: UpdateRestaurantProfileDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const existing = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+
+    return this.prisma.restaurant.update({
+      where: { id: restaurantId },
+      data: {
+        ...(dto.displayName !== undefined ? { name: dto.displayName } : {}),
+        ...(dto.logoUrl !== undefined ? { logoUrl: dto.logoUrl } : {}),
+        ...(dto.addressLine1 !== undefined
+          ? { addressLine1: dto.addressLine1 }
+          : {}),
+        ...(dto.addressLine2 !== undefined
+          ? { addressLine2: dto.addressLine2 }
+          : {}),
+        ...(dto.city !== undefined ? { city: dto.city } : {}),
+        ...(dto.province !== undefined ? { province: dto.province } : {}),
+        ...(dto.postalCode !== undefined ? { postalCode: dto.postalCode } : {}),
+        ...(dto.country !== undefined ? { country: dto.country } : {}),
+        ...(dto.mobileNumber !== undefined
+          ? { mobileNumber: dto.mobileNumber }
+          : {}),
+        ...(dto.email !== undefined ? { email: dto.email } : {}),
+        ...(dto.website !== undefined ? { website: dto.website } : {}),
       },
     });
   }

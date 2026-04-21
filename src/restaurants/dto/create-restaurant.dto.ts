@@ -1,17 +1,21 @@
+import { RestaurantType } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsEmail,
+  IsEnum,
   IsOptional,
   IsString,
   Matches,
   MinLength,
+  IsUrl,
 } from 'class-validator';
 
 export class CreateRestaurantDto {
   @ApiProperty({
     description:
-      'Unique restaurant identifier (any length; chosen by super admin)',
+      'Permanent business ID for this restaurant (cannot be changed later). Used as primary key.',
     example: 'rispit-downtown-01',
   })
   @Transform(({ value }) =>
@@ -22,16 +26,88 @@ export class CreateRestaurantDto {
   id!: string;
 
   @ApiProperty({
-    description: 'Restaurant display name',
+    description:
+      'Display name shown in the app and on bills (restaurant admin can update this).',
     example: 'Rispit Downtown',
     minLength: 2,
   })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsString()
   @MinLength(2)
-  name!: string;
+  displayName!: string;
+
+  @ApiProperty({
+    enum: RestaurantType,
+    description:
+      'Restaurant category (cannot be changed by restaurant admin after creation).',
+  })
+  @IsEnum(RestaurantType)
+  restaurantType!: RestaurantType;
 
   @ApiPropertyOptional({
-    description: 'Restaurant contact mobile number (digits only, 10–15)',
+    description:
+      'Logo image URL. Optional; if you send a "logo" file in multipart/form-data on POST /restaurants, that upload overrides this field.',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  @IsUrl({ require_protocol: true })
+  logoUrl?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  addressLine1?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  addressLine2?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  province?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  postalCode?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  country?: string;
+
+  @ApiPropertyOptional({
+    description: 'Primary contact phone (digits only, 10–15)',
     example: '9876543210',
   })
   @Transform(({ value }) =>
@@ -43,6 +119,45 @@ export class CreateRestaurantDto {
     message: 'mobileNumber must be 10–15 digits',
   })
   mobileNumber?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  @IsUrl({ require_protocol: true })
+  website?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional; cannot be changed by restaurant admin after creation (super admin only).',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  businessRegistrationNumber?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional; cannot be changed by restaurant admin after creation (super admin only).',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  taxId?: string;
 
   @ApiPropertyOptional({
     description: 'Whether the restaurant is active',

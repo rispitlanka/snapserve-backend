@@ -32,11 +32,22 @@ export class CloudinaryService {
    * Uploads an image buffer to Cloudinary and returns the HTTPS URL.
    */
   async uploadMenuImage(file: Express.Multer.File): Promise<string> {
+    return this.uploadImage(file, 'snapserve/menu-items');
+  }
+
+  async uploadRestaurantLogo(file: Express.Multer.File): Promise<string> {
+    return this.uploadImage(file, 'snapserve/restaurant-logos');
+  }
+
+  private async uploadImage(
+    file: Express.Multer.File,
+    folder: string,
+  ): Promise<string> {
     this.ensureConfigured();
     const dataUri = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
     try {
       const result = await cloudinary.uploader.upload(dataUri, {
-        folder: 'snapserve/menu-items',
+        folder,
         resource_type: 'image',
       });
       if (!result.secure_url) {

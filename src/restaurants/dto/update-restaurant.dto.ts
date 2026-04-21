@@ -1,21 +1,95 @@
+import { RestaurantType } from '@prisma/client';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEmail,
+  IsEnum,
+  IsOptional,
+  IsString,
+  Matches,
+  MinLength,
+  IsUrl,
+} from 'class-validator';
 
+/** Super admin only: can update any field including locked ones for restaurant admins. */
 export class UpdateRestaurantDto {
   @ApiPropertyOptional({
-    description: 'Restaurant display name',
-    example: 'Rispit Downtown',
+    description: 'Display name (bills, UI)',
     minLength: 2,
   })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsOptional()
   @IsString()
   @MinLength(2)
-  name?: string;
+  displayName?: string;
+
+  @ApiPropertyOptional({ enum: RestaurantType })
+  @IsOptional()
+  @IsEnum(RestaurantType)
+  restaurantType?: RestaurantType;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  @IsUrl({ require_protocol: true })
+  logoUrl?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  addressLine1?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  addressLine2?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  province?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  postalCode?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  country?: string;
 
   @ApiPropertyOptional({
-    description: 'Restaurant contact mobile number (digits only, 10–15)',
-    example: '9876543210',
+    description: 'Primary contact phone (digits only, 10–15)',
   })
   @Transform(({ value }) =>
     value === '' || value === undefined || value === null ? undefined : value,
@@ -27,10 +101,40 @@ export class UpdateRestaurantDto {
   })
   mobileNumber?: string;
 
-  @ApiPropertyOptional({
-    description: 'Whether the restaurant is active',
-    default: true,
-  })
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  @IsUrl({ require_protocol: true })
+  website?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  businessRegistrationNumber?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  taxId?: string;
+
+  @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
