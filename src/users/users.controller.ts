@@ -65,7 +65,7 @@ export class UsersController {
 
   @Get('staff')
   @ApiBearerAuth()
-  @Roles(Role.RESTAURANT_ADMIN)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
   listRestaurantStaff(@CurrentUser() user: AuthUser) {
     return this.usersService.listRestaurantStaff(user);
   }
