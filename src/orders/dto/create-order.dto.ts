@@ -14,6 +14,7 @@ import {
   IsOptional,
   IsString,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -217,6 +218,27 @@ export class CreateOrderDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+
+  @ApiPropertyOptional({
+    description: 'Required for delivery orders',
+  })
+  @ValidateIf((dto: CreateOrderDto) => dto.saleType === MenuType.DELIVERY)
+  @IsString()
+  customerName?: string;
+
+  @ApiPropertyOptional({
+    description: 'Required for delivery orders',
+  })
+  @ValidateIf((dto: CreateOrderDto) => dto.saleType === MenuType.DELIVERY)
+  @IsString()
+  customerMobile?: string;
+
+  @ApiPropertyOptional({
+    description: 'Required for delivery orders',
+  })
+  @ValidateIf((dto: CreateOrderDto) => dto.saleType === MenuType.DELIVERY)
+  @IsString()
+  deliveryAddress?: string;
 
   @ApiProperty({ type: [OrderPaymentLineDto] })
   @IsArray()

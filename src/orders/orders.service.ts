@@ -189,6 +189,9 @@ export class OrdersService {
 
     let tableId: string | null = null;
     let waiterUserId: string | null = null;
+    let deliveryCustomerName: string | null = null;
+    let deliveryCustomerMobile: string | null = null;
+    let deliveryAddress: string | null = null;
     if (dto.saleType === MenuType.DINEIN) {
       if (!dto.tableId) {
         throw new BadRequestException(
@@ -225,6 +228,28 @@ export class OrdersService {
       await this.assertWaiterInRestaurant(dto.waiterUserId, restaurantId);
       tableId = dto.tableId;
       waiterUserId = dto.waiterUserId;
+    } else if (dto.saleType === MenuType.DELIVERY) {
+      const customerName = dto.customerName?.trim();
+      const customerMobile = dto.customerMobile?.trim();
+      const address = dto.deliveryAddress?.trim();
+      if (!customerName) {
+        throw new BadRequestException(
+          'customerName is required for delivery orders.',
+        );
+      }
+      if (!customerMobile) {
+        throw new BadRequestException(
+          'customerMobile is required for delivery orders.',
+        );
+      }
+      if (!address) {
+        throw new BadRequestException(
+          'deliveryAddress is required for delivery orders.',
+        );
+      }
+      deliveryCustomerName = customerName;
+      deliveryCustomerMobile = customerMobile;
+      deliveryAddress = address;
     } else if (dto.tableId || dto.waiterUserId) {
       throw new BadRequestException(
         'tableId and waiterUserId are allowed only for dine-in orders.',
@@ -418,8 +443,9 @@ export class OrdersService {
         placedByUserId,
         receivedByUserId,
         customerId: dto.customer?.id,
-        customerName: dto.customer?.name,
-        customerMobile: dto.customer?.mobileNumber,
+        customerName: deliveryCustomerName ?? dto.customer?.name,
+        customerMobile: deliveryCustomerMobile ?? dto.customer?.mobileNumber,
+        ...(deliveryAddress ? { deliveryAddress } : {}),
         loyaltyPointsUsed: pointsUsed,
         loyaltyPointsEarned: pointsEarned,
         lines: {

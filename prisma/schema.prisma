@@ -530,6 +530,7 @@ model Order {
   closedBy             User?               @relation("OrderClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
   customerName         String?
   customerMobile       String?
+  deliveryAddress      String?
   tableId              String?
   table                DiningTable?        @relation(fields: [tableId], references: [id], onDelete: SetNull)
   waiterUserId         String?
