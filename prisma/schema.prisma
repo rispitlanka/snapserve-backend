@@ -24,6 +24,7 @@ enum RestaurantType {
 model Restaurant {
   id               String           @id
   name             String
+  invoiceSequence  Int              @default(0)
   restaurantType RestaurantType
   logoUrl          String?
   addressLine1     String?

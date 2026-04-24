@@ -32,10 +32,9 @@ import { SplitOrderDto } from './dto/split-order.dto';
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private generateInvoiceId(): string {
-    const now = Date.now().toString(36).toUpperCase();
-    const rnd = Math.random().toString(36).slice(2, 7).toUpperCase();
-    return `INV-${now}-${rnd}`;
+  private formatInvoiceId(sequence: number): string {
+    // Keep at least 6 digits; automatically expands to 7+ beyond 999999.
+    return `INV-${String(sequence).padStart(6, '0')}`;
   }
 
   private decimalToNumber(value: Prisma.Decimal): number {
@@ -382,10 +381,15 @@ export class OrdersService {
     const shouldOpenBill =
       dto.saleType === MenuType.DINEIN &&
       dto.paymentStatus !== OrderPaymentStatus.PAID;
+    const seq = await (this.prisma as any).restaurant.update({
+      where: { id: restaurantId },
+      data: { invoiceSequence: { increment: 1 } },
+      select: { invoiceSequence: true },
+    });
 
     const order = await this.prisma.order.create({
       data: {
-        invoiceId: this.generateInvoiceId(),
+        invoiceId: this.formatInvoiceId(Number(seq.invoiceSequence)),
         invoiceDate: new Date(),
         idempotencyKey,
         restaurantId,
@@ -1345,9 +1349,15 @@ export class OrdersService {
       new Prisma.Decimal(0),
     );
 
+    const seq = await (this.prisma as any).restaurant.update({
+      where: { id: restaurantId },
+      data: { invoiceSequence: { increment: 1 } },
+      select: { invoiceSequence: true },
+    });
+
     const newOrder = await this.prisma.order.create({
       data: {
-        invoiceId: this.generateInvoiceId(),
+        invoiceId: this.formatInvoiceId(Number(seq.invoiceSequence)),
         invoiceDate: new Date(),
         restaurantId,
         status: OrderStatus.OPEN,
