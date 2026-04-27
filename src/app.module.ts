@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AssetManagementModule } from './asset-management/asset-management.module';
 import { AuthModule } from './auth/auth.module';
 import { CustomersModule } from './customers/customers.module';
 import { ExpensesModule } from './expenses/expenses.module';
@@ -35,6 +36,7 @@ import { UsersModule } from './users/users.module';
     RegistersModule,
     PettyCashModule,
     TablesModule,
+    AssetManagementModule,
   ],
   controllers: [AppController],
   providers: [AppService, KeepAliveService],

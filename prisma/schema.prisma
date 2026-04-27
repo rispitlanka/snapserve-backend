@@ -65,6 +65,10 @@ model Restaurant {
   pettyCashEntries  PettyCashEntry[]
   diningTables      DiningTable[]
   orderAuditEvents  OrderAuditEvent[]
+  assetCategories   AssetCategory[]
+  assetLocations    AssetLocation[]
+  assetItems        AssetItem[]
+  assetTransactions AssetTransaction[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 }
@@ -709,6 +713,78 @@ model CustomerLoyaltyTransaction {
 
   @@index([customerId, createdAt])
   @@index([restaurantId, createdAt])
+}
+
+enum AssetTransactionType {
+  ADD
+  DEDUCT
+}
+
+enum AssetTransactionReason {
+  BROKEN
+  LOST
+  PURCHASED
+  RETURNED
+}
+
+model AssetCategory {
+  id           String      @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  items        AssetItem[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@unique([restaurantId, name])
+}
+
+model AssetLocation {
+  id           String      @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  items        AssetItem[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@unique([restaurantId, name])
+}
+
+model AssetItem {
+  id              String             @id
+  restaurantId    String
+  restaurant      Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name            String
+  categoryId      String
+  category        AssetCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  locationId      String
+  location        AssetLocation      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  currentQuantity Int                @default(0)
+  transactions    AssetTransaction[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([restaurantId, name])
+}
+
+model AssetTransaction {
+  id              String                 @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant             @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  assetItemId     String
+  assetItem       AssetItem              @relation(fields: [assetItemId], references: [id], onDelete: Cascade)
+  type            AssetTransactionType
+  quantityChanged Int
+  reason          AssetTransactionReason
+  date            DateTime
+  handledBy       String
+  notes           String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([assetItemId, date])
+  @@index([restaurantId, date])
 }
 
 enum OrderAuditEventType {
