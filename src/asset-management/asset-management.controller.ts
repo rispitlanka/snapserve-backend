@@ -8,7 +8,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -34,6 +34,7 @@ export class AssetManagementController {
   // ── Categories ────────────────────────────────────────────────────────────
 
   @ApiOperation({ summary: 'Create asset category' })
+  @ApiBody({ type: CreateAssetCategoryDto })
   @Post('categories')
   createCategory(@CurrentUser() actor: AuthUser, @Body() dto: CreateAssetCategoryDto) {
     return this.service.createCategory(actor, dto);
@@ -54,6 +55,7 @@ export class AssetManagementController {
   // ── Locations ─────────────────────────────────────────────────────────────
 
   @ApiOperation({ summary: 'Create asset location' })
+  @ApiBody({ type: CreateAssetLocationDto })
   @Post('locations')
   createLocation(@CurrentUser() actor: AuthUser, @Body() dto: CreateAssetLocationDto) {
     return this.service.createLocation(actor, dto);
@@ -74,6 +76,7 @@ export class AssetManagementController {
   // ── Items ─────────────────────────────────────────────────────────────────
 
   @ApiOperation({ summary: 'Create asset item' })
+  @ApiBody({ type: CreateAssetItemDto })
   @Post('items')
   createItem(@CurrentUser() actor: AuthUser, @Body() dto: CreateAssetItemDto) {
     return this.service.createItem(actor, dto);
@@ -92,6 +95,7 @@ export class AssetManagementController {
   }
 
   @ApiOperation({ summary: 'Update asset item' })
+  @ApiBody({ type: UpdateAssetItemDto })
   @Patch('items/:id')
   updateItem(
     @CurrentUser() actor: AuthUser,
@@ -110,6 +114,7 @@ export class AssetManagementController {
   // ── Transactions ──────────────────────────────────────────────────────────
 
   @ApiOperation({ summary: 'Record an ADD or DEDUCT transaction for an item' })
+  @ApiBody({ type: CreateAssetTransactionDto })
   @Post('items/:itemId/transactions')
   createTransaction(
     @CurrentUser() actor: AuthUser,
@@ -126,6 +131,7 @@ export class AssetManagementController {
   }
 
   @ApiOperation({ summary: 'Update a transaction (recalculates item quantity)' })
+  @ApiBody({ type: UpdateAssetTransactionDto })
   @Patch('transactions/:id')
   updateTransaction(
     @CurrentUser() actor: AuthUser,
