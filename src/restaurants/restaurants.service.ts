@@ -1,5 +1,6 @@
 import {
   ForbiddenException,
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -11,6 +12,7 @@ import { CreateRestaurantDto } from './dto/create-restaurant.dto';
 import { UpdateLoyaltySettingsDto } from './dto/update-loyalty-settings.dto';
 import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
+import { PrintTemplateType } from './dto/print-template-type.enum';
 
 @Injectable()
 export class RestaurantsService {
@@ -161,6 +163,46 @@ export class RestaurantsService {
       loyaltyMargin: restaurant.loyaltyMargin,
       loyaltyPercentage: restaurant.loyaltyPercentage,
     };
+  }
+
+  async saveTemplate(
+    actor: AuthUser,
+    type: PrintTemplateType,
+    htmlContent: string,
+  ) {
+    const restaurantId = this.requireRestaurant(actor);
+    const data =
+      type === PrintTemplateType.KOT
+        ? { kotTemplate: htmlContent }
+        : { billTemplate: htmlContent };
+    const select =
+      type === PrintTemplateType.KOT
+        ? { id: true, kotTemplate: true }
+        : { id: true, billTemplate: true };
+    return this.prisma.restaurant.update({
+      where: { id: restaurantId },
+      data,
+      select,
+    });
+  }
+
+  async getTemplate(actor: AuthUser, type: PrintTemplateType) {
+    const restaurantId = this.requireRestaurant(actor);
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { kotTemplate: true, billTemplate: true },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+    const htmlContent =
+      type === PrintTemplateType.KOT
+        ? restaurant.kotTemplate
+        : restaurant.billTemplate;
+    if (!htmlContent) {
+      throw new NotFoundException(`No ${type} template saved yet.`);
+    }
+    return { type, htmlContent };
   }
 
   async updateLoyaltySettings(actor: AuthUser, dto: UpdateLoyaltySettingsDto) {

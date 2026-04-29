@@ -10,6 +10,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { PrintTemplateType } from './dto/print-template-type.enum';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import {
@@ -35,6 +36,44 @@ import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto'
 import { RestaurantsService } from './restaurants.service';
 
 const RESTAURANT_LOGO_FIELD = 'logo';
+const PRINT_TEMPLATE_FIELD = 'template';
+
+const MAX_TEMPLATE_SIZE = 100 * 1024; // 100 KB
+
+const HTML_BASIC_OPEN_RE = /<html[\s>]/i;
+const HTML_BASIC_CLOSE_RE = /<\/html>/i;
+
+function validateHtmlContent(content: string, filename: string): void {
+  if (!HTML_BASIC_OPEN_RE.test(content) || !HTML_BASIC_CLOSE_RE.test(content)) {
+    throw new BadRequestException(
+      `"${filename}" does not appear to be a valid HTML document. It must contain <html> and </html> tags.`,
+    );
+  }
+}
+
+const printTemplateMulterOptions = {
+  storage: memoryStorage(),
+  limits: { fileSize: MAX_TEMPLATE_SIZE },
+  fileFilter: (
+    _req: Express.Request,
+    file: Express.Multer.File,
+    cb: FileFilterCallback,
+  ) => {
+    const isHtmlMime =
+      file.mimetype === 'text/html' ||
+      file.mimetype === 'application/octet-stream';
+    const isHtmlExt = file.originalname.toLowerCase().endsWith('.html');
+    if (!isHtmlMime && !isHtmlExt) {
+      cb(
+        new BadRequestException(
+          `Upload rejected: "${file.originalname}" must be an HTML file.`,
+        ),
+      );
+      return;
+    }
+    cb(null, true);
+  },
+};
 
 const restaurantLogoMulterOptions = {
   storage: memoryStorage(),
@@ -151,5 +190,72 @@ export class RestaurantsController {
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateRestaurantDto) {
     return this.restaurantsService.update(id, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Save KOT or Bill print template (restaurant admin only)',
+    description:
+      'Send multipart/form-data: field "type" (KOT | BILL) and field "template" (HTML file, max 100 KB). Replaces any previously saved template for that type.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['type', 'template'],
+      properties: {
+        type: {
+          type: 'string',
+          enum: ['KOT', 'BILL'],
+          description: 'Template type',
+        },
+        template: {
+          type: 'string',
+          format: 'binary',
+          description: 'HTML file (max 100 KB)',
+        },
+      },
+    },
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @UseInterceptors(
+    FileInterceptor(PRINT_TEMPLATE_FIELD, printTemplateMulterOptions),
+  )
+  @Post('me/templates')
+  async saveTemplate(
+    @CurrentUser() actor: AuthUser,
+    @Body('type') typeRaw: string,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    if (!file) {
+      throw new BadRequestException('An HTML template file is required.');
+    }
+    const type = typeRaw?.toUpperCase() as PrintTemplateType;
+    if (!Object.values(PrintTemplateType).includes(type)) {
+      throw new BadRequestException(
+        `Invalid template type "${typeRaw}". Must be KOT or BILL.`,
+      );
+    }
+    const htmlContent = file.buffer.toString('utf-8');
+    validateHtmlContent(htmlContent, file.originalname);
+    return this.restaurantsService.saveTemplate(actor, type, htmlContent);
+  }
+
+  @ApiOperation({
+    summary: 'Get KOT or Bill print template (restaurant admin only)',
+    description: 'Returns the saved HTML template for the given type.',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Get('me/templates/:type')
+  getTemplate(
+    @CurrentUser() actor: AuthUser,
+    @Param('type') typeRaw: string,
+  ) {
+    const type = typeRaw?.toUpperCase() as PrintTemplateType;
+    if (!Object.values(PrintTemplateType).includes(type)) {
+      throw new BadRequestException(
+        `Invalid template type "${typeRaw}". Must be KOT or BILL.`,
+      );
+    }
+    return this.restaurantsService.getTemplate(actor, type);
   }
 }
