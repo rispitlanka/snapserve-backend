@@ -191,14 +191,14 @@ export class CreateOrderDto {
   saleType!: MenuType;
 
   @ApiPropertyOptional({
-    description: 'Table id for dine-in orders',
+    description: 'Optional table id for dine-in orders',
   })
   @IsOptional()
   @IsString()
   tableId?: string;
 
   @ApiPropertyOptional({
-    description: 'Waiter user id for dine-in orders',
+    description: 'Optional waiter user id for dine-in orders',
   })
   @IsOptional()
   @IsString()

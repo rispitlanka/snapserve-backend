@@ -193,41 +193,35 @@ export class OrdersService {
     let deliveryCustomerMobile: string | null = null;
     let deliveryAddress: string | null = null;
     if (dto.saleType === MenuType.DINEIN) {
-      if (!dto.tableId) {
-        throw new BadRequestException(
-          'tableId is required for dine-in orders.',
-        );
-      }
-      if (!dto.waiterUserId) {
-        throw new BadRequestException(
-          'waiterUserId is required for dine-in orders.',
-        );
-      }
-      const table = await this.prisma.diningTable.findFirst({
-        where: { id: dto.tableId, restaurantId },
-        select: { id: true, isActive: true },
-      });
-      if (!table || !table.isActive) {
-        throw new BadRequestException('Table is not valid for this restaurant.');
-      }
+      if (dto.tableId) {
+        const table = await this.prisma.diningTable.findFirst({
+          where: { id: dto.tableId, restaurantId },
+          select: { id: true, isActive: true },
+        });
+        if (!table || !table.isActive) {
+          throw new BadRequestException('Table is not valid for this restaurant.');
+        }
 
-      const openTableBill = await this.prisma.order.findFirst({
-        where: {
-          restaurantId,
-          tableId: dto.tableId,
-          orderType: OrderType.SALE,
-          status: OrderStatus.OPEN,
-        },
-        select: { id: true },
-      });
-      if (openTableBill) {
-        throw new BadRequestException(
-          'Table is currently occupied by another open bill.',
-        );
+        const openTableBill = await this.prisma.order.findFirst({
+          where: {
+            restaurantId,
+            tableId: dto.tableId,
+            orderType: OrderType.SALE,
+            status: OrderStatus.OPEN,
+          },
+          select: { id: true },
+        });
+        if (openTableBill) {
+          throw new BadRequestException(
+            'Table is currently occupied by another open bill.',
+          );
+        }
       }
-      await this.assertWaiterInRestaurant(dto.waiterUserId, restaurantId);
-      tableId = dto.tableId;
-      waiterUserId = dto.waiterUserId;
+      if (dto.waiterUserId) {
+        await this.assertWaiterInRestaurant(dto.waiterUserId, restaurantId);
+      }
+      tableId = dto.tableId ?? null;
+      waiterUserId = dto.waiterUserId ?? null;
     } else if (dto.saleType === MenuType.DELIVERY) {
       const customerName = dto.customerName?.trim();
       const customerMobile = dto.customerMobile?.trim();
