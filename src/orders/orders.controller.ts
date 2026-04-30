@@ -69,6 +69,13 @@ export class OrdersController {
     return this.ordersService.todayPaymentSummary(actor);
   }
 
+  @ApiOperation({ summary: 'Get an order by id for this restaurant' })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Get(':id')
+  getById(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.ordersService.getById(actor, id);
+  }
+
   @ApiOperation({
     summary: 'Void order and restore inventory from ingredient consumption',
   })

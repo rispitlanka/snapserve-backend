@@ -602,6 +602,18 @@ export class OrdersService {
     });
   }
 
+  async getById(actor: AuthUser, orderId: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      include: this.orderInclude,
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+    return order;
+  }
+
   async listSales(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
     const sales = await this.prisma.order.findMany({
