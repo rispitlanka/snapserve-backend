@@ -27,6 +27,7 @@ import { MergeOrdersDto } from './dto/merge-orders.dto';
 import { MoveTableDto } from './dto/move-table.dto';
 import { RefundOrderDto } from './dto/refund-order.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
+import { TopSellingItemsQueryDto } from './dto/top-selling-items-query.dto';
 
 @Injectable()
 export class OrdersService {
@@ -1476,6 +1477,59 @@ export class OrdersService {
     }
 
     return newOrder;
+  }
+
+  async getTopSellingItems(actor: AuthUser, query: TopSellingItemsQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+
+    const start = new Date(query.startDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(query.endDate);
+    end.setHours(23, 59, 59, 999);
+
+    if (start > end) {
+      throw new BadRequestException('startDate must be before or equal to endDate.');
+    }
+
+    const limit = query.limit ?? 10;
+
+    const matchingOrders = await this.prisma.order.findMany({
+      where: {
+        restaurantId,
+        orderType: OrderType.SALE,
+        status: { not: OrderStatus.VOIDED },
+        invoiceDate: { gte: start, lte: end },
+      },
+      select: { id: true },
+    });
+
+    const orderIds = matchingOrders.map((o) => o.id);
+    if (orderIds.length === 0) {
+      return [];
+    }
+
+    const grouped = await this.prisma.orderLine.groupBy({
+      by: ['menuItemId', 'menuItemName'],
+      where: { orderId: { in: orderIds } },
+      _sum: { quantity: true, returnedAmount: true, netAmount: true },
+      orderBy: { _sum: { quantity: 'desc' } },
+      take: limit,
+    });
+
+    return grouped.map((row, index) => {
+      const totalQty = new Prisma.Decimal((row._sum.quantity ?? 0).toString());
+      const returned = new Prisma.Decimal((row._sum.returnedAmount ?? 0).toString());
+      const effectiveQty = totalQty.sub(returned);
+      const revenue = new Prisma.Decimal((row._sum.netAmount ?? 0).toString());
+
+      return {
+        rank: index + 1,
+        menuItemId: row.menuItemId,
+        menuItemName: row.menuItemName,
+        totalQuantitySold: this.decimalToNumber(effectiveQty.lt(0) ? new Prisma.Decimal(0) : effectiveQty),
+        totalRevenue: this.decimalToNumber(revenue),
+      };
+    });
   }
 
   async markKotPrinted(actor: AuthUser, orderId: string, dto: MarkKotPrintedDto) {

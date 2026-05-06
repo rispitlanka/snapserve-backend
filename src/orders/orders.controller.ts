@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -23,6 +24,7 @@ import { MergeOrdersDto } from './dto/merge-orders.dto';
 import { MoveTableDto } from './dto/move-table.dto';
 import { RefundOrderDto } from './dto/refund-order.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
+import { TopSellingItemsQueryDto } from './dto/top-selling-items-query.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
@@ -67,6 +69,19 @@ export class OrdersController {
   @Get('today-payment-summary')
   todayPaymentSummary(@CurrentUser() actor: AuthUser) {
     return this.ordersService.todayPaymentSummary(actor);
+  }
+
+  @ApiOperation({
+    summary:
+      'Get top-selling menu items by quantity sold within a date range (excludes voided orders and returned quantities)',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Get('top-selling-items')
+  getTopSellingItems(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: TopSellingItemsQueryDto,
+  ) {
+    return this.ordersService.getTopSellingItems(actor, query);
   }
 
   @ApiOperation({ summary: 'Get an order by id for this restaurant' })
