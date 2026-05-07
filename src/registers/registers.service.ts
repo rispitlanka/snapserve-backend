@@ -56,6 +56,43 @@ export class RegistersService {
     });
   }
 
+  async getAccountOrders(actor: AuthUser) {
+    if (!actor.registerId) {
+      throw new ForbiddenException('No register selected.');
+    }
+    const restaurantId = this.requireRestaurant(actor);
+
+    const account = await this.prisma.registerAccount.findFirst({
+      where: { registerId: actor.registerId, restaurantId, closedAt: null },
+      select: { id: true },
+    });
+    if (!account) {
+      throw new NotFoundException('No open account found for this register.');
+    }
+
+    return this.prisma.order.findMany({
+      where: {
+        registerAccountId: account.id,
+        orderType: OrderType.SALE,
+      },
+      select: {
+        id: true,
+        invoiceId: true,
+        invoiceDate: true,
+        status: true,
+        paymentStatus: true,
+        saleType: true,
+        totalAmount: true,
+        returnedAmount: true,
+        customerName: true,
+        customerMobile: true,
+        placedBy: { select: { id: true, name: true } },
+        payments: { select: { method: true, amount: true } },
+      },
+      orderBy: { invoiceDate: 'desc' },
+    });
+  }
+
   async closeAccount(actor: AuthUser) {
     if (!actor.registerId) {
       throw new ForbiddenException('No register selected.');
@@ -108,19 +145,23 @@ export class RegistersService {
         where: {
           registerAccountId: account.id,
           orderType: OrderType.SALE,
-          status: OrderStatus.OPEN,
+          status: OrderStatus.CLOSED,
           paymentStatus: OrderPaymentStatus.PAID,
         },
-        _sum: { totalAmount: true },
+        _sum: { totalAmount: true, returnedAmount: true },
         _count: { id: true },
       }),
     ]);
 
+    const grossSales = salesSummary._sum.totalAmount ?? new Prisma.Decimal(0);
+    const totalRefunds = salesSummary._sum.returnedAmount ?? new Prisma.Decimal(0);
+
     return {
       ...account,
       totalOrders,
-      totalSales: salesSummary._sum.totalAmount ?? new Prisma.Decimal(0),
       paidOrders: salesSummary._count.id,
+      totalSales: Number(new Prisma.Decimal(grossSales).sub(totalRefunds).toFixed(2)),
+      totalRefunds: Number(new Prisma.Decimal(totalRefunds).toFixed(2)),
     };
   }
 

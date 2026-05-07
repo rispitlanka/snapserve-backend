@@ -46,6 +46,13 @@ export class RegistersController {
     return this.registersService.getCurrentAccount(actor);
   }
 
+  @ApiOperation({ summary: 'List all orders under the current open register account' })
+  @Get('current-account/orders')
+  @Roles(Role.CASHIER)
+  getAccountOrders(@CurrentUser() actor: AuthUser) {
+    return this.registersService.getAccountOrders(actor);
+  }
+
   @ApiOperation({ summary: 'Close the current open account for the cashier register' })
   @Post('close-account')
   @Roles(Role.CASHIER)

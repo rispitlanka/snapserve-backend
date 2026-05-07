@@ -692,6 +692,7 @@ export class OrdersService {
           gte: start,
           lt: end,
         },
+        ...(actor.registerId ? { registerId: actor.registerId } : {}),
       },
       select: {
         totalAmount: true,
@@ -738,6 +739,7 @@ export class OrdersService {
 
     return {
       date: start.toISOString().slice(0, 10),
+      registerId: actor.registerId ?? null,
       paymentReceived: this.decimalToNumber(netPaymentReceived),
       totalRefunds: this.decimalToNumber(totalRefunds),
       cashPayment: this.decimalToNumber(cashPayment),
