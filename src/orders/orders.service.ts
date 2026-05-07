@@ -614,6 +614,14 @@ export class OrdersService {
     });
   }
 
+  listByAccountId(registerAccountId: string, restaurantId: string) {
+    return this.prisma.order.findMany({
+      where: { registerAccountId, restaurantId },
+      include: this.orderInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async getById(actor: AuthUser, orderId: string) {
     const restaurantId = this.requireRestaurant(actor);
     const order = await this.prisma.order.findFirst({

@@ -6,13 +6,17 @@ import {
 } from '@nestjs/common';
 import { OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
+import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRegisterDto } from './dto/create-register.dto';
 import { UpdateRegisterDto } from './dto/update-register.dto';
 
 @Injectable()
 export class RegistersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ordersService: OrdersService,
+  ) {}
 
   private requireRestaurant(actor: AuthUser): string {
     if (!actor.restaurantId) {
@@ -70,27 +74,7 @@ export class RegistersService {
       throw new NotFoundException('No open account found for this register.');
     }
 
-    return this.prisma.order.findMany({
-      where: {
-        registerAccountId: account.id,
-        orderType: OrderType.SALE,
-      },
-      select: {
-        id: true,
-        invoiceId: true,
-        invoiceDate: true,
-        status: true,
-        paymentStatus: true,
-        saleType: true,
-        totalAmount: true,
-        returnedAmount: true,
-        customerName: true,
-        customerMobile: true,
-        placedBy: { select: { id: true, name: true } },
-        payments: { select: { method: true, amount: true } },
-      },
-      orderBy: { invoiceDate: 'desc' },
-    });
+    return this.ordersService.listByAccountId(account.id, restaurantId);
   }
 
   async closeAccount(actor: AuthUser) {
