@@ -39,6 +39,20 @@ export class RegistersController {
     return this.registersService.list(actor);
   }
 
+  @ApiOperation({ summary: 'Get current open account for the cashier register' })
+  @Get('current-account')
+  @Roles(Role.CASHIER)
+  getCurrentAccount(@CurrentUser() actor: AuthUser) {
+    return this.registersService.getCurrentAccount(actor);
+  }
+
+  @ApiOperation({ summary: 'Close the current open account for the cashier register' })
+  @Post('close-account')
+  @Roles(Role.CASHIER)
+  closeAccount(@CurrentUser() actor: AuthUser) {
+    return this.registersService.closeAccount(actor);
+  }
+
   @ApiOperation({ summary: 'Update register details (restaurant admin)' })
   @Patch(':id')
   update(

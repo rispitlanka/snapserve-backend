@@ -201,6 +201,16 @@ export class AuthService {
         throw new ConflictException('Register is already occupied.');
       }
 
+      const openAccount = await db.registerAccount.findFirst({
+        where: { registerId, restaurantId, closedAt: null },
+        select: { id: true },
+      });
+      if (!openAccount) {
+        await db.registerAccount.create({
+          data: { restaurantId, registerId, openedByUserId: actor.sub },
+        });
+      }
+
       const tokens = this.buildTokenBundle(
         actor.sub,
         actor.role,

@@ -60,6 +60,7 @@ model Restaurant {
   loyaltyTransactions CustomerLoyaltyTransaction[]
   registers        Register[]
   registerSessions CashierRegisterSession[]
+  registerAccounts RegisterAccount[]
   inventoryMovements InventoryMovement[]
   pettyCashOpenings PettyCashOpening[]
   pettyCashEntries  PettyCashEntry[]
@@ -130,9 +131,11 @@ model User {
   ordersWasted     Order[]          @relation("OrderWastedBy")
   ordersClosed     Order[]          @relation("OrderClosedBy")
   orderAuditEvents OrderAuditEvent[]
-  registerSessions CashierRegisterSession[]
-  pettyCashOpenings PettyCashOpening[]
-  pettyCashEntries  PettyCashEntry[]
+  registerSessions       CashierRegisterSession[]
+  openedRegisterAccounts RegisterAccount[]        @relation("AccountOpenedBy")
+  closedRegisterAccounts RegisterAccount[]        @relation("AccountClosedBy")
+  pettyCashOpenings      PettyCashOpening[]
+  pettyCashEntries       PettyCashEntry[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -527,6 +530,8 @@ model Order {
   customer             Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
   registerId           String?
   register             Register?           @relation(fields: [registerId], references: [id], onDelete: SetNull)
+  registerAccountId    String?
+  registerAccount      RegisterAccount?    @relation(fields: [registerAccountId], references: [id], onDelete: SetNull)
   wasteReason          String?
   wastedAt             DateTime?
   wastedByUserId       String?
@@ -566,6 +571,7 @@ model Register {
   occupiedBySessionId String?                 @unique
   occupiedBySession   CashierRegisterSession? @relation("RegisterOccupancy", fields: [occupiedBySessionId], references: [id], onDelete: SetNull)
   sessions            CashierRegisterSession[] @relation("RegisterSessions")
+  accounts            RegisterAccount[]
   orders              Order[]
   pettyCashOpening    PettyCashOpening?
   pettyCashEntries    PettyCashEntry[]
@@ -607,6 +613,23 @@ model CashierRegisterSession {
 
   @@index([restaurantId, cashierUserId, endedAt])
   @@index([restaurantId, registerId, endedAt])
+}
+
+model RegisterAccount {
+  id             String    @id @default(cuid())
+  restaurantId   String
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  registerId     String
+  register       Register  @relation(fields: [registerId], references: [id], onDelete: Cascade)
+  openedAt       DateTime  @default(now())
+  closedAt       DateTime?
+  openedByUserId String
+  openedBy       User      @relation("AccountOpenedBy", fields: [openedByUserId], references: [id], onDelete: Restrict)
+  closedByUserId String?
+  closedBy       User?     @relation("AccountClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  orders         Order[]
+
+  @@index([restaurantId, registerId, closedAt])
 }
 
 model PettyCashOpening {

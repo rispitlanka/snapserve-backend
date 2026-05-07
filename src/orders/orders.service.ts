@@ -172,6 +172,16 @@ export class OrdersService {
       throw new ForbiddenException('Register session is not active.');
     }
 
+    const openAccount = await this.prisma.registerAccount.findFirst({
+      where: { registerId: actor.registerId, restaurantId, closedAt: null },
+      select: { id: true },
+    });
+    if (!openAccount) {
+      throw new ForbiddenException(
+        'Register account is closed. A new account must be opened before placing orders.',
+      );
+    }
+
     const placedByUserId = dto.placedByUserId ?? actor.sub;
     const receivedByUserId = dto.receivedByUserId ?? actor.sub;
     await this.assertUserInRestaurant(placedByUserId, restaurantId);
@@ -433,6 +443,7 @@ export class OrdersService {
         ),
         remarks: dto.remarks,
         registerId: actor.registerId,
+        registerAccountId: openAccount.id,
         tableId,
         waiterUserId,
         placedByUserId,
@@ -684,6 +695,7 @@ export class OrdersService {
       },
       select: {
         totalAmount: true,
+        returnedAmount: true,
         paymentStatus: true,
         payments: {
           select: {
@@ -698,6 +710,7 @@ export class OrdersService {
     let cardPayment = new Prisma.Decimal(0);
     let bankTransfer = new Prisma.Decimal(0);
     let paymentReceived = new Prisma.Decimal(0);
+    let totalRefunds = new Prisma.Decimal(0);
     let creditSales = new Prisma.Decimal(0);
 
     for (const order of orders) {
@@ -716,11 +729,17 @@ export class OrdersService {
           bankTransfer = bankTransfer.add(amount);
         }
       }
+
+      const refunded = new Prisma.Decimal(order.returnedAmount);
+      totalRefunds = totalRefunds.add(refunded);
     }
+
+    const netPaymentReceived = paymentReceived.sub(totalRefunds);
 
     return {
       date: start.toISOString().slice(0, 10),
-      paymentReceived: this.decimalToNumber(paymentReceived),
+      paymentReceived: this.decimalToNumber(netPaymentReceived),
+      totalRefunds: this.decimalToNumber(totalRefunds),
       cashPayment: this.decimalToNumber(cashPayment),
       cardPayment: this.decimalToNumber(cardPayment),
       bankTransfer: this.decimalToNumber(bankTransfer),
@@ -1403,6 +1422,7 @@ export class OrdersService {
         totalAmount: splitTotal,
         remarks: `Split from ${source.invoiceId}`,
         registerId: source.registerId,
+        registerAccountId: source.registerAccountId,
         tableId: newTableId,
         waiterUserId: source.waiterUserId,
         placedByUserId: source.placedByUserId,
