@@ -152,6 +152,13 @@ export class RestaurantsController {
     return this.restaurantsService.list();
   }
 
+  @ApiOperation({ summary: 'Get current restaurant details (restaurant admin only)' })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Get('me')
+  getMe(@CurrentUser() actor: AuthUser) {
+    return this.restaurantsService.getMe(actor);
+  }
+
   @ApiOperation({ summary: 'Get loyalty settings (restaurant admin only)' })
   @Roles(Role.RESTAURANT_ADMIN)
   @Get('me/loyalty-settings')

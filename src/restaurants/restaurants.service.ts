@@ -25,6 +25,36 @@ export class RestaurantsService {
     return actor.restaurantId;
   }
 
+  getMe(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: {
+        id: true,
+        name: true,
+        restaurantType: true,
+        logoUrl: true,
+        addressLine1: true,
+        addressLine2: true,
+        city: true,
+        province: true,
+        postalCode: true,
+        country: true,
+        email: true,
+        website: true,
+        mobileNumber: true,
+        businessRegistrationNumber: true,
+        taxId: true,
+        isActive: true,
+        loyaltyEnabled: true,
+        loyaltyMargin: true,
+        loyaltyPercentage: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+  }
+
   async create(dto: CreateRestaurantDto) {
     try {
       return await this.prisma.restaurant.create({
