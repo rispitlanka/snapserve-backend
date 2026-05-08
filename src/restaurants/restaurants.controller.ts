@@ -241,10 +241,10 @@ export class RestaurantsController {
   }
 
   @ApiOperation({
-    summary: 'Get KOT or Bill print template (restaurant admin only)',
+    summary: 'Get KOT or Bill print template (restaurant admin and cashier)',
     description: 'Returns the saved HTML template for the given type.',
   })
-  @Roles(Role.RESTAURANT_ADMIN)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
   @Get('me/templates/:type')
   getTemplate(
     @CurrentUser() actor: AuthUser,
