@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
+import { OrderPayMethod, OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -146,6 +146,94 @@ export class RegistersService {
       paidOrders: salesSummary._count.id,
       totalSales: Number(new Prisma.Decimal(grossSales).sub(totalRefunds).toFixed(2)),
       totalRefunds: Number(new Prisma.Decimal(totalRefunds).toFixed(2)),
+    };
+  }
+
+  async currentAccountPaymentSummary(actor: AuthUser) {
+    if (!actor.registerId) {
+      throw new ForbiddenException('No register selected.');
+    }
+    const restaurantId = this.requireRestaurant(actor);
+
+    const account = await this.prisma.registerAccount.findFirst({
+      where: { registerId: actor.registerId, restaurantId, closedAt: null },
+      select: { id: true },
+    });
+    if (!account) {
+      throw new NotFoundException('No open account found for this register.');
+    }
+
+    const [closedOrders, voidedOrders] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          registerAccountId: account.id,
+          orderType: OrderType.SALE,
+          status: OrderStatus.CLOSED,
+        },
+        select: {
+          totalAmount: true,
+          returnedAmount: true,
+          paymentStatus: true,
+          payments: { select: { method: true, amount: true } },
+        },
+      }),
+      this.prisma.order.findMany({
+        where: {
+          registerAccountId: account.id,
+          orderType: OrderType.SALE,
+          status: OrderStatus.VOIDED,
+          payments: { some: {} },
+        },
+        select: {
+          payments: { select: { method: true, amount: true } },
+        },
+      }),
+    ]);
+
+    let cashPayment = new Prisma.Decimal(0);
+    let cardPayment = new Prisma.Decimal(0);
+    let bankTransfer = new Prisma.Decimal(0);
+    let paymentReceived = new Prisma.Decimal(0);
+    let totalRefunds = new Prisma.Decimal(0);
+    let totalVoided = new Prisma.Decimal(0);
+    let creditSales = new Prisma.Decimal(0);
+
+    for (const order of closedOrders) {
+      if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
+        creditSales = creditSales.add(new Prisma.Decimal(order.totalAmount));
+      }
+      for (const payment of order.payments) {
+        const amount = new Prisma.Decimal(payment.amount);
+        paymentReceived = paymentReceived.add(amount);
+        if (payment.method === OrderPayMethod.CASH) {
+          cashPayment = cashPayment.add(amount);
+        } else if (payment.method === OrderPayMethod.CARD) {
+          cardPayment = cardPayment.add(amount);
+        } else if (payment.method === OrderPayMethod.BANK) {
+          bankTransfer = bankTransfer.add(amount);
+        }
+      }
+      totalRefunds = totalRefunds.add(new Prisma.Decimal(order.returnedAmount));
+    }
+
+    for (const order of voidedOrders) {
+      for (const payment of order.payments) {
+        totalVoided = totalVoided.add(new Prisma.Decimal(payment.amount));
+      }
+    }
+
+    const netPaymentReceived = paymentReceived.sub(totalRefunds).sub(totalVoided);
+
+    return {
+      registerId: actor.registerId,
+      registerAccountId: account.id,
+      paymentReceived: Number(netPaymentReceived.toFixed(2)),
+      totalRefunds: Number(totalRefunds.toFixed(2)),
+      totalVoided: Number(totalVoided.toFixed(2)),
+      cashPayment: Number(cashPayment.toFixed(2)),
+      cardPayment: Number(cardPayment.toFixed(2)),
+      bankTransfer: Number(bankTransfer.toFixed(2)),
+      creditSales: Number(creditSales.toFixed(2)),
     };
   }
 

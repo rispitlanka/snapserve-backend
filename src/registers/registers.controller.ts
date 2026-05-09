@@ -46,6 +46,13 @@ export class RegistersController {
     return this.registersService.getCurrentAccount(actor);
   }
 
+  @ApiOperation({ summary: 'Get payment summary (cash, card, bank transfer, credit, refunds, voided) for the current open register account' })
+  @Get('current-account-today-payment-summary')
+  @Roles(Role.CASHIER)
+  currentAccountPaymentSummary(@CurrentUser() actor: AuthUser) {
+    return this.registersService.currentAccountPaymentSummary(actor);
+  }
+
   @ApiOperation({ summary: 'List all orders under the current open register account' })
   @Get('current-account/orders')
   @Roles(Role.CASHIER)
