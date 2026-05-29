@@ -76,6 +76,13 @@ model Restaurant {
   updatedAt        DateTime         @updatedAt
 }
 
+model SystemConfig {
+  id           String   @id @default("global")
+  kotTemplate  String?
+  billTemplate String?
+  updatedAt    DateTime @updatedAt
+}
+
 enum ExpenseCategory {
   CLEANING
   DEFAULT

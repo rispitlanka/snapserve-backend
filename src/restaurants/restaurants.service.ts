@@ -225,14 +225,31 @@ export class RestaurantsService {
     if (!restaurant) {
       throw new NotFoundException('Restaurant not found.');
     }
-    const htmlContent =
+
+    const restaurantTemplate =
       type === PrintTemplateType.KOT
         ? restaurant.kotTemplate
         : restaurant.billTemplate;
-    if (!htmlContent) {
-      throw new NotFoundException(`No ${type} template saved yet.`);
+
+    if (restaurantTemplate) {
+      return { type, htmlContent: restaurantTemplate, source: 'restaurant' };
     }
-    return { type, htmlContent };
+
+    const config = await this.prisma.systemConfig.findUnique({
+      where: { id: 'global' },
+      select: { kotTemplate: true, billTemplate: true },
+    });
+
+    const globalTemplate =
+      type === PrintTemplateType.KOT
+        ? config?.kotTemplate
+        : config?.billTemplate;
+
+    if (!globalTemplate) {
+      throw new NotFoundException(`No ${type} template has been configured.`);
+    }
+
+    return { type, htmlContent: globalTemplate, source: 'global' };
   }
 
   async updateLoyaltySettings(actor: AuthUser, dto: UpdateLoyaltySettingsDto) {
