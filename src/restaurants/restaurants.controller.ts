@@ -6,11 +6,14 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { PrintTemplateType } from './dto/print-template-type.enum';
+import { UpsertPrintSettingsDto } from './dto/upsert-print-settings.dto';
+import { PrintSettingType } from '@prisma/client';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import {
@@ -187,6 +190,43 @@ export class RestaurantsController {
     @Body() dto: UpdateLoyaltySettingsDto,
   ) {
     return this.restaurantsService.updateLoyaltySettings(actor, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Get print settings for the current restaurant by type (restaurant admin only)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Get('me/print-settings/:type')
+  getPrintSettings(
+    @CurrentUser() actor: AuthUser,
+    @Param('type') typeRaw: string,
+  ) {
+    const type = typeRaw?.toUpperCase() as PrintSettingType;
+    if (!Object.values(PrintSettingType).includes(type)) {
+      throw new BadRequestException(
+        `Invalid type "${typeRaw}". Must be KOT or BILL.`,
+      );
+    }
+    return this.restaurantsService.getPrintSettings(actor, type);
+  }
+
+  @ApiOperation({
+    summary: 'Save print settings for the current restaurant by type (restaurant admin only)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Put('me/print-settings/:type')
+  upsertPrintSettings(
+    @CurrentUser() actor: AuthUser,
+    @Param('type') typeRaw: string,
+    @Body() dto: UpsertPrintSettingsDto,
+  ) {
+    const type = typeRaw?.toUpperCase() as PrintSettingType;
+    if (!Object.values(PrintSettingType).includes(type)) {
+      throw new BadRequestException(
+        `Invalid type "${typeRaw}". Must be KOT or BILL.`,
+      );
+    }
+    return this.restaurantsService.upsertPrintSettings(actor, type, dto);
   }
 
   @ApiOperation({

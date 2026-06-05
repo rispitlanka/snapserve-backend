@@ -70,10 +70,26 @@ model Restaurant {
   assetLocations    AssetLocation[]
   assetItems        AssetItem[]
   assetTransactions AssetTransaction[]
+  printSettings    PrintSetting[]
   kotTemplate      String?
   billTemplate     String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
+}
+
+enum PrintSettingType {
+  KOT
+  BILL
+}
+
+model PrintSetting {
+  restaurantId String
+  restaurant   Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  type         PrintSettingType
+  settings     Json
+  updatedAt    DateTime         @updatedAt
+
+  @@id([restaurantId, type])
 }
 
 model SystemConfig {

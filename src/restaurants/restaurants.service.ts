@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, PrintSettingType } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
@@ -13,6 +13,7 @@ import { UpdateLoyaltySettingsDto } from './dto/update-loyalty-settings.dto';
 import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 import { PrintTemplateType } from './dto/print-template-type.enum';
+import { UpsertPrintSettingsDto } from './dto/upsert-print-settings.dto';
 
 @Injectable()
 export class RestaurantsService {
@@ -250,6 +251,42 @@ export class RestaurantsService {
     }
 
     return { type, htmlContent: globalTemplate, source: 'global' };
+  }
+
+  async getPrintSettings(actor: AuthUser, type: PrintSettingType) {
+    const restaurantId = this.requireRestaurant(actor);
+    const record = await this.prisma.printSetting.findUnique({
+      where: { restaurantId_type: { restaurantId, type } },
+    });
+    if (!record) {
+      throw new NotFoundException(`No ${type} print settings found.`);
+    }
+    return {
+      restaurant_id: record.restaurantId,
+      type: record.type,
+      settings: record.settings,
+      updated_at: record.updatedAt,
+    };
+  }
+
+  async upsertPrintSettings(
+    actor: AuthUser,
+    type: PrintSettingType,
+    dto: UpsertPrintSettingsDto,
+  ) {
+    const restaurantId = this.requireRestaurant(actor);
+    const settings = dto.settings as Prisma.InputJsonValue;
+    const record = await this.prisma.printSetting.upsert({
+      where: { restaurantId_type: { restaurantId, type } },
+      create: { restaurantId, type, settings },
+      update: { settings },
+    });
+    return {
+      restaurant_id: record.restaurantId,
+      type: record.type,
+      settings: record.settings,
+      updated_at: record.updatedAt,
+    };
   }
 
   async updateLoyaltySettings(actor: AuthUser, dto: UpdateLoyaltySettingsDto) {
