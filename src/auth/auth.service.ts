@@ -168,7 +168,7 @@ export class AuthService {
     }
     const restaurantId = actor.restaurantId;
 
-    return this.prisma.$transaction(async (tx) => {
+    const txResult = await this.prisma.$transaction(async (tx) => {
       // Interactive tx param is typed with Omit<>; cast restores full client surface for TS/IDE.
       const db = tx as unknown as PrismaClient;
       await this.releaseCashierRegister(actor.sub, restaurantId, db);
@@ -232,6 +232,25 @@ export class AuthService {
         registerId,
       };
     });
+
+    const [restaurantTemplates, globalTemplates] = await Promise.all([
+      this.prisma.restaurant.findUnique({
+        where: { id: restaurantId },
+        select: { kotTemplate: true, billTemplate: true },
+      }),
+      this.prisma.systemConfig.findUnique({
+        where: { id: 'global' },
+        select: { kotTemplate: true, billTemplate: true },
+      }),
+    ]);
+
+    return {
+      ...txResult,
+      printTemplates: {
+        BILL: restaurantTemplates?.billTemplate ?? globalTemplates?.billTemplate ?? null,
+        KOT: restaurantTemplates?.kotTemplate ?? globalTemplates?.kotTemplate ?? null,
+      },
+    };
   }
 
   async changePassword(user: AuthUser, dto: ChangePasswordDto) {
