@@ -231,7 +231,7 @@ export class AuthService {
         requiresRegisterSelection: false,
         registerId,
       };
-    });
+    }, { timeout: 15000 });
 
     const [restaurantTemplates, globalTemplates] = await Promise.all([
       this.prisma.restaurant.findUnique({
