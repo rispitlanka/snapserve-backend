@@ -214,13 +214,9 @@ export class RegistersService {
   <div style="background:#1e293b;color:#fff;padding:18px 20px">
     <h2 style="margin:0;font-size:17px">${data.restaurantName}</h2>
     <p style="margin:4px 0 0;font-size:13px;opacity:.8">Register Close Report — ${data.registerName}</p>
-    <p style="margin:8px 0 0;font-size:12px;opacity:.7">Opened at ${fmtDate(data.openedAt)} &nbsp;•&nbsp; Closed at ${fmtDate(data.closedAt)}</p>
+    <p style="margin:8px 0 0;font-size:12px;opacity:.7">Opened at ${fmtDate(data.openedAt)} by ${data.openedBy} &nbsp;•&nbsp; Closed at ${fmtDate(data.closedAt)} by ${data.closedBy}</p>
   </div>
   <div style="padding:16px 20px">
-    <table style="width:100%;font-size:13px;margin-bottom:16px;border-collapse:collapse">
-      <tr><td style="padding:4px 0;color:#64748b">Opened by</td><td style="padding:4px 0;text-align:right;font-weight:600">${data.openedBy}</td></tr>
-      <tr><td style="padding:4px 0;color:#64748b">Closed by</td><td style="padding:4px 0;text-align:right;font-weight:600">${data.closedBy}</td></tr>
-    </table>
 
     ${sectionTitle('Summary')}
     <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px">
