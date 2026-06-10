@@ -109,9 +109,6 @@ export class RegistersService {
       this.prisma.order.findMany({
         where: { registerAccountId: account.id, restaurantId },
         select: {
-          invoiceId: true,
-          invoiceDate: true,
-          saleType: true,
           orderType: true,
           status: true,
           paymentStatus: true,
@@ -119,7 +116,6 @@ export class RegistersService {
           returnedAmount: true,
           payments: { select: { method: true, amount: true } },
         },
-        orderBy: { invoiceDate: 'asc' },
       }),
     ]);
 
@@ -154,9 +150,6 @@ export class RegistersService {
     openedBy: string;
     closedBy: string;
     orders: Array<{
-      invoiceId: string;
-      invoiceDate: Date;
-      saleType: string;
       orderType: string;
       status: string;
       paymentStatus: string;
@@ -208,94 +201,64 @@ export class RegistersService {
     const fmtDate = (dt: Date) =>
       dt.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
-    const orderRows = data.orders
-      .map((o) => {
-        const paid = o.payments.reduce(
-          (s, p) => s + Number(p.amount),
-          0,
-        );
-        const badge = (status: string) => {
-          const colors: Record<string, string> = {
-            CLOSED: '#22c55e', VOIDED: '#ef4444', OPEN: '#f59e0b',
-            PAID: '#22c55e', CREDIT: '#f59e0b', PENDING: '#94a3b8',
-          };
-          return `<span style="background:${colors[status] ?? '#94a3b8'};color:#fff;padding:1px 6px;border-radius:3px;font-size:11px">${status}</span>`;
-        };
-        return `
-          <tr style="border-bottom:1px solid #e2e8f0">
-            <td style="padding:6px 8px">${o.invoiceId}</td>
-            <td style="padding:6px 8px">${fmtDate(o.invoiceDate)}</td>
-            <td style="padding:6px 8px">${o.saleType}</td>
-            <td style="padding:6px 8px">${badge(o.status)}</td>
-            <td style="padding:6px 8px">${badge(o.paymentStatus)}</td>
-            <td style="padding:6px 8px;text-align:right">${Number(o.totalAmount).toFixed(2)}</td>
-            <td style="padding:6px 8px;text-align:right">${Number(o.returnedAmount).toFixed(2)}</td>
-            <td style="padding:6px 8px;text-align:right">${paid.toFixed(2)}</td>
-          </tr>`;
-      })
-      .join('');
+    const sectionTitle = (title: string) =>
+      `<h3 style="margin:0 0 10px;font-size:14px;border-bottom:2px solid #e2e8f0;padding-bottom:6px">${title}</h3>`;
 
     return `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1e293b;margin:0;padding:0;background:#f8fafc">
-<div style="max-width:800px;margin:24px auto;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.1)">
-  <div style="background:#1e293b;color:#fff;padding:20px 28px">
-    <h2 style="margin:0;font-size:18px">${data.restaurantName}</h2>
+<div style="max-width:480px;margin:0 auto;background:#fff">
+  <div style="background:#1e293b;color:#fff;padding:18px 20px">
+    <h2 style="margin:0;font-size:17px">${data.restaurantName}</h2>
     <p style="margin:4px 0 0;font-size:13px;opacity:.8">Register Close Report — ${data.registerName}</p>
+    <p style="margin:8px 0 0;font-size:12px;opacity:.7">Opened at ${fmtDate(data.openedAt)} &nbsp;•&nbsp; Closed at ${fmtDate(data.closedAt)}</p>
   </div>
-  <div style="padding:20px 28px">
-    <table style="width:100%;margin-bottom:20px;font-size:13px">
-      <tr>
-        <td style="padding:4px 0;color:#64748b;width:160px">Register</td>
-        <td style="padding:4px 0;font-weight:600">${data.registerName}</td>
-        <td style="padding:4px 0;color:#64748b;width:160px">Opened by</td>
-        <td style="padding:4px 0">${data.openedBy}</td>
-      </tr>
-      <tr>
-        <td style="padding:4px 0;color:#64748b">Opened at</td>
-        <td style="padding:4px 0">${fmtDate(data.openedAt)}</td>
-        <td style="padding:4px 0;color:#64748b">Closed by</td>
-        <td style="padding:4px 0">${data.closedBy}</td>
-      </tr>
-      <tr>
-        <td style="padding:4px 0;color:#64748b">Closed at</td>
-        <td style="padding:4px 0">${fmtDate(data.closedAt)}</td>
-        <td></td><td></td>
-      </tr>
+  <div style="padding:16px 20px">
+    <table style="width:100%;font-size:13px;margin-bottom:16px;border-collapse:collapse">
+      <tr><td style="padding:4px 0;color:#64748b">Opened by</td><td style="padding:4px 0;text-align:right;font-weight:600">${data.openedBy}</td></tr>
+      <tr><td style="padding:4px 0;color:#64748b">Closed by</td><td style="padding:4px 0;text-align:right;font-weight:600">${data.closedBy}</td></tr>
     </table>
 
-    <h3 style="margin:0 0 12px;font-size:14px;border-bottom:2px solid #e2e8f0;padding-bottom:6px">Summary</h3>
-    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:24px">
+    ${sectionTitle('Summary')}
+    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px">
       <tr style="background:#f1f5f9">
         <td style="padding:8px 12px">Total Sales (gross)</td>
         <td style="padding:8px 12px;text-align:right;font-weight:600">${fmt(totalSales)}</td>
-        <td style="padding:8px 12px">Paid Orders</td>
-        <td style="padding:8px 12px;text-align:right">${paidCount}</td>
       </tr>
       <tr>
         <td style="padding:8px 12px">Refunds</td>
         <td style="padding:8px 12px;text-align:right;color:#ef4444">- ${fmt(totalRefunds)}</td>
-        <td style="padding:8px 12px">Credit Orders</td>
-        <td style="padding:8px 12px;text-align:right">${creditCount}</td>
       </tr>
       <tr style="background:#f1f5f9">
         <td style="padding:8px 12px">Credit Sales</td>
         <td style="padding:8px 12px;text-align:right;color:#f59e0b">${fmt(creditSales)}</td>
-        <td style="padding:8px 12px">Voided Orders</td>
-        <td style="padding:8px 12px;text-align:right">${voidedCount}</td>
       </tr>
       <tr>
         <td style="padding:8px 12px">Voided Amount</td>
         <td style="padding:8px 12px;text-align:right;color:#ef4444">- ${fmt(totalVoided)}</td>
-        <td></td><td></td>
       </tr>
       <tr style="background:#dcfce7;font-weight:700">
         <td style="padding:10px 12px">Net Received</td>
         <td style="padding:10px 12px;text-align:right">${fmt(netReceived)}</td>
-        <td></td><td></td>
       </tr>
     </table>
 
-    <h3 style="margin:0 0 12px;font-size:14px;border-bottom:2px solid #e2e8f0;padding-bottom:6px">Payment Breakdown</h3>
-    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:24px">
+    ${sectionTitle('Order Counts')}
+    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px">
+      <tr style="background:#f1f5f9">
+        <td style="padding:8px 12px">Paid Orders</td>
+        <td style="padding:8px 12px;text-align:right">${paidCount}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px">Credit Orders</td>
+        <td style="padding:8px 12px;text-align:right">${creditCount}</td>
+      </tr>
+      <tr style="background:#f1f5f9">
+        <td style="padding:8px 12px">Voided Orders</td>
+        <td style="padding:8px 12px;text-align:right">${voidedCount}</td>
+      </tr>
+    </table>
+
+    ${sectionTitle('Payment Breakdown')}
+    <table style="width:100%;border-collapse:collapse;font-size:13px">
       <tr style="background:#f1f5f9">
         <td style="padding:8px 12px">Cash</td>
         <td style="padding:8px 12px;text-align:right">${fmt(cashTotal)}</td>
@@ -309,25 +272,8 @@ export class RegistersService {
         <td style="padding:8px 12px;text-align:right">${fmt(bankTotal)}</td>
       </tr>
     </table>
-
-    <h3 style="margin:0 0 12px;font-size:14px;border-bottom:2px solid #e2e8f0;padding-bottom:6px">Order Detail</h3>
-    <table style="width:100%;border-collapse:collapse;font-size:12px">
-      <thead>
-        <tr style="background:#1e293b;color:#fff">
-          <th style="padding:8px;text-align:left">Invoice</th>
-          <th style="padding:8px;text-align:left">Date & Time</th>
-          <th style="padding:8px;text-align:left">Type</th>
-          <th style="padding:8px;text-align:left">Status</th>
-          <th style="padding:8px;text-align:left">Payment</th>
-          <th style="padding:8px;text-align:right">Total</th>
-          <th style="padding:8px;text-align:right">Refund</th>
-          <th style="padding:8px;text-align:right">Paid</th>
-        </tr>
-      </thead>
-      <tbody>${orderRows}</tbody>
-    </table>
   </div>
-  <div style="background:#f1f5f9;padding:12px 28px;font-size:11px;color:#94a3b8;text-align:center">
+  <div style="background:#f1f5f9;padding:12px 20px;font-size:11px;color:#94a3b8;text-align:center">
     This report was automatically generated by SnapServe when the register was closed.
   </div>
 </div>
