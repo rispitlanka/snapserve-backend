@@ -91,6 +91,11 @@ export class RegistersService {
     if (!account) {
       throw new NotFoundException('No open account found for this register.');
     }
+    if (account.openedByUserId !== actor.sub) {
+      throw new ForbiddenException(
+        'Only the cashier who opened this register can close it.',
+      );
+    }
 
     const [closedAccount, restaurant, orders] = await Promise.all([
       this.prisma.registerAccount.update({

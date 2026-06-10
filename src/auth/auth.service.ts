@@ -181,6 +181,16 @@ export class AuthService {
         throw new BadRequestException('Register is not available.');
       }
 
+      const openAccount = await db.registerAccount.findFirst({
+        where: { registerId, restaurantId, closedAt: null },
+        select: { id: true, openedByUserId: true },
+      });
+      if (openAccount && openAccount.openedByUserId !== actor.sub) {
+        throw new ConflictException(
+          'Register is occupied. Only the cashier who opened it can resume or close it.',
+        );
+      }
+
       const activeSession = await db.cashierRegisterSession.create({
         data: {
           restaurantId,
@@ -201,10 +211,6 @@ export class AuthService {
         throw new ConflictException('Register is already occupied.');
       }
 
-      const openAccount = await db.registerAccount.findFirst({
-        where: { registerId, restaurantId, closedAt: null },
-        select: { id: true },
-      });
       if (!openAccount) {
         await db.registerAccount.create({
           data: { restaurantId, registerId, openedByUserId: actor.sub },
