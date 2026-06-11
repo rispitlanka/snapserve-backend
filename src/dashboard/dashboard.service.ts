@@ -1,0 +1,200 @@
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { OrderPayMethod, OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
+import type { AuthUser } from '../common/types/auth-user.type';
+import { PrismaService } from '../prisma/prisma.service';
+import { DashboardSummaryQueryDto } from './dto/dashboard-summary-query.dto';
+
+@Injectable()
+export class DashboardService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private requireRestaurant(actor: AuthUser): string {
+    if (!actor.restaurantId) {
+      throw new ForbiddenException('Restaurant context is required.');
+    }
+    return actor.restaurantId;
+  }
+
+  private decimalToNumber(value: Prisma.Decimal | number | null | undefined): number {
+    return Number(new Prisma.Decimal(value ?? 0).toFixed(2));
+  }
+
+  private orderPaidTotal(payments: { amount: Prisma.Decimal }[]): Prisma.Decimal {
+    return payments.reduce(
+      (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
+      new Prisma.Decimal(0),
+    );
+  }
+
+  private orderCreditOutstanding(order: {
+    totalAmount: Prisma.Decimal;
+    returnedAmount: Prisma.Decimal;
+    payments: { amount: Prisma.Decimal }[];
+  }): Prisma.Decimal {
+    const due = new Prisma.Decimal(order.totalAmount.toString()).sub(
+      new Prisma.Decimal(order.returnedAmount.toString()),
+    );
+    const paid = this.orderPaidTotal(order.payments);
+    const out = due.sub(paid);
+    return out.lt(0) ? new Prisma.Decimal(0) : out;
+  }
+
+  async getSummary(actor: AuthUser, query: DashboardSummaryQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+
+    const start = new Date(query.startDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(query.endDate);
+    end.setHours(23, 59, 59, 999);
+
+    if (start > end) {
+      throw new BadRequestException('startDate must be before or equal to endDate.');
+    }
+
+    const dateRange = { gte: start, lte: end };
+
+    const [salesAgg, expensesAgg, purchasesAgg, creditOrders] = await Promise.all([
+      this.prisma.order.aggregate({
+        where: {
+          restaurantId,
+          orderType: OrderType.SALE,
+          status: OrderStatus.CLOSED,
+          invoiceDate: dateRange,
+        },
+        _sum: { totalAmount: true, returnedAmount: true },
+      }),
+      this.prisma.expense.aggregate({
+        where: { restaurantId, expenseDate: dateRange },
+        _sum: { amount: true },
+      }),
+      this.prisma.purchase.aggregate({
+        where: { restaurantId, receiveDate: dateRange },
+        _sum: { subTotal: true },
+      }),
+      this.prisma.order.findMany({
+        where: {
+          restaurantId,
+          orderType: OrderType.SALE,
+          status: OrderStatus.CLOSED,
+          paymentStatus: OrderPaymentStatus.CREDIT,
+          invoiceDate: dateRange,
+        },
+        select: {
+          totalAmount: true,
+          returnedAmount: true,
+          payments: { select: { amount: true } },
+        },
+      }),
+    ]);
+
+    const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
+    const totalRefunds = new Prisma.Decimal(salesAgg._sum.returnedAmount ?? 0);
+    const totalSales = grossSales.sub(totalRefunds);
+
+    const totalCreditFutureSettlement = creditOrders.reduce(
+      (sum, order) => sum.add(this.orderCreditOutstanding(order)),
+      new Prisma.Decimal(0),
+    );
+
+    return {
+      startDate: query.startDate,
+      endDate: query.endDate,
+      totalSales: this.decimalToNumber(totalSales),
+      totalExpenses: this.decimalToNumber(expensesAgg._sum.amount),
+      totalPurchases: this.decimalToNumber(purchasesAgg._sum.subTotal),
+      totalCreditFutureSettlement: this.decimalToNumber(totalCreditFutureSettlement),
+    };
+  }
+
+  async getPaymentSummary(actor: AuthUser, query: DashboardSummaryQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+
+    const start = new Date(query.startDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(query.endDate);
+    end.setHours(23, 59, 59, 999);
+
+    if (start > end) {
+      throw new BadRequestException('startDate must be before or equal to endDate.');
+    }
+
+    const dateRange = { gte: start, lte: end };
+
+    const [closedOrders, voidedOrders] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          restaurantId,
+          orderType: OrderType.SALE,
+          status: OrderStatus.CLOSED,
+          invoiceDate: dateRange,
+        },
+        select: {
+          totalAmount: true,
+          returnedAmount: true,
+          paymentStatus: true,
+          payments: { select: { method: true, amount: true } },
+        },
+      }),
+      this.prisma.order.findMany({
+        where: {
+          restaurantId,
+          orderType: OrderType.SALE,
+          status: OrderStatus.VOIDED,
+          invoiceDate: dateRange,
+          payments: { some: {} },
+        },
+        select: {
+          payments: { select: { method: true, amount: true } },
+        },
+      }),
+    ]);
+
+    let cashPayment = new Prisma.Decimal(0);
+    let cardPayment = new Prisma.Decimal(0);
+    let bankTransfer = new Prisma.Decimal(0);
+    let paymentReceived = new Prisma.Decimal(0);
+    let totalRefunds = new Prisma.Decimal(0);
+    let totalVoided = new Prisma.Decimal(0);
+    let creditSales = new Prisma.Decimal(0);
+
+    for (const order of closedOrders) {
+      if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
+        creditSales = creditSales.add(new Prisma.Decimal(order.totalAmount));
+      }
+
+      for (const payment of order.payments) {
+        const amount = new Prisma.Decimal(payment.amount);
+        paymentReceived = paymentReceived.add(amount);
+        if (payment.method === OrderPayMethod.CASH) {
+          cashPayment = cashPayment.add(amount);
+        } else if (payment.method === OrderPayMethod.CARD) {
+          cardPayment = cardPayment.add(amount);
+        } else if (payment.method === OrderPayMethod.BANK) {
+          bankTransfer = bankTransfer.add(amount);
+        }
+      }
+
+      totalRefunds = totalRefunds.add(new Prisma.Decimal(order.returnedAmount));
+    }
+
+    for (const order of voidedOrders) {
+      for (const payment of order.payments) {
+        totalVoided = totalVoided.add(new Prisma.Decimal(payment.amount));
+      }
+    }
+
+    const netPaymentReceived = paymentReceived.sub(totalRefunds).sub(totalVoided);
+
+    return {
+      startDate: query.startDate,
+      endDate: query.endDate,
+      paymentReceived: this.decimalToNumber(netPaymentReceived),
+      totalRefunds: this.decimalToNumber(totalRefunds),
+      totalVoided: this.decimalToNumber(totalVoided),
+      cashPayment: this.decimalToNumber(cashPayment),
+      cardPayment: this.decimalToNumber(cardPayment),
+      bankTransfer: this.decimalToNumber(bankTransfer),
+      creditSales: this.decimalToNumber(creditSales),
+    };
+  }
+}

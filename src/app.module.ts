@@ -7,6 +7,7 @@ import { AdminModule } from './admin/admin.module';
 import { AssetManagementModule } from './asset-management/asset-management.module';
 import { AuthModule } from './auth/auth.module';
 import { CustomersModule } from './customers/customers.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { MenuModule } from './menu/menu.module';
@@ -41,6 +42,7 @@ import { UsersModule } from './users/users.module';
     PettyCashModule,
     TablesModule,
     AssetManagementModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService, KeepAliveService],
