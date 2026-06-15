@@ -39,19 +39,22 @@ export class DashboardService {
     return out.lt(0) ? new Prisma.Decimal(0) : out;
   }
 
-  async getSummary(actor: AuthUser, query: DashboardSummaryQueryDto) {
-    const restaurantId = this.requireRestaurant(actor);
-
-    const start = new Date(query.startDate);
+  private parseDateRange(startDate: string, endDate: string): { gte: Date; lte: Date } {
+    const start = new Date(startDate);
     start.setHours(0, 0, 0, 0);
-    const end = new Date(query.endDate);
+    const end = new Date(endDate);
     end.setHours(23, 59, 59, 999);
 
     if (start > end) {
       throw new BadRequestException('startDate must be before or equal to endDate.');
     }
 
-    const dateRange = { gte: start, lte: end };
+    return { gte: start, lte: end };
+  }
+
+  async getSummary(actor: AuthUser, query: DashboardSummaryQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
     const [salesAgg, expensesAgg, purchasesAgg, creditOrders] = await Promise.all([
       this.prisma.order.aggregate({
@@ -108,17 +111,7 @@ export class DashboardService {
 
   async getPaymentSummary(actor: AuthUser, query: DashboardSummaryQueryDto) {
     const restaurantId = this.requireRestaurant(actor);
-
-    const start = new Date(query.startDate);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(query.endDate);
-    end.setHours(23, 59, 59, 999);
-
-    if (start > end) {
-      throw new BadRequestException('startDate must be before or equal to endDate.');
-    }
-
-    const dateRange = { gte: start, lte: end };
+    const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
     const [closedOrders, voidedOrders] = await Promise.all([
       this.prisma.order.findMany({
