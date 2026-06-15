@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
+import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
 import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { ReportsService } from './reports.service';
@@ -56,5 +57,18 @@ export class ReportsController {
     @Query() query: MenuSalesReportQueryDto,
   ) {
     return this.reportsService.getMenuSalesReport(actor, query);
+  }
+
+  @ApiOperation({
+    summary: 'Get daily inventory usage for an item within a date range',
+    description:
+      'Returns, for each day between startDate and endDate (inclusive), how much of the selected inventory item was consumed by sales (e.g. rice used for biriyani sales that day).',
+  })
+  @Get('inventory-usage')
+  getInventoryUsageReport(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: InventoryUsageReportQueryDto,
+  ) {
+    return this.reportsService.getInventoryUsageReport(actor, query);
   }
 }

@@ -4,10 +4,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderPayMethod, OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
+import {
+  InventoryMovementKind,
+  OrderPayMethod,
+  OrderPaymentStatus,
+  OrderStatus,
+  OrderType,
+  Prisma,
+} from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
+import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
 import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 
@@ -24,6 +32,13 @@ export class ReportsService {
 
   private decimalToNumber(value: Prisma.Decimal | number | null | undefined): number {
     return Number(new Prisma.Decimal(value ?? 0).toFixed(2));
+  }
+
+  private toDateKey(date: Date): string {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   }
 
   private parseDateRange(startDate: string, endDate: string): { gte: Date; lte: Date } {
@@ -318,6 +333,59 @@ export class ReportsService {
       startDate: query.startDate,
       endDate: query.endDate,
       items,
+    };
+  }
+
+  async getInventoryUsageReport(actor: AuthUser, query: InventoryUsageReportQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const dateRange = this.parseDateRange(query.startDate, query.endDate);
+
+    const item = await this.prisma.inventoryItem.findFirst({
+      where: { id: query.itemId, restaurantId },
+      select: { id: true, name: true, unit: true },
+    });
+    if (!item) {
+      throw new NotFoundException('Inventory item not found.');
+    }
+
+    const movements = await this.prisma.inventoryMovement.findMany({
+      where: {
+        restaurantId,
+        inventoryItemId: item.id,
+        kind: InventoryMovementKind.ORDER_USE,
+        createdAt: dateRange,
+      },
+      select: { quantityDelta: true, createdAt: true },
+    });
+
+    const usageByDate = new Map<string, Prisma.Decimal>();
+    for (const m of movements) {
+      const key = this.toDateKey(m.createdAt);
+      const used = new Prisma.Decimal(m.quantityDelta.toString()).abs();
+      usageByDate.set(key, (usageByDate.get(key) ?? new Prisma.Decimal(0)).add(used));
+    }
+
+    const usage: { date: string; itemId: string; itemName: string; quantityUsed: number; unit: string }[] = [];
+    const cursor = new Date(dateRange.gte);
+    while (cursor <= dateRange.lte) {
+      const key = this.toDateKey(cursor);
+      usage.push({
+        date: key,
+        itemId: item.id,
+        itemName: item.name,
+        quantityUsed: (usageByDate.get(key) ?? new Prisma.Decimal(0)).toNumber(),
+        unit: item.unit,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    return {
+      itemId: item.id,
+      itemName: item.name,
+      unit: item.unit,
+      startDate: query.startDate,
+      endDate: query.endDate,
+      usage,
     };
   }
 }
