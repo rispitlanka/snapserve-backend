@@ -6,6 +6,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
+import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { ReportsService } from './reports.service';
 
@@ -28,5 +29,18 @@ export class ReportsController {
     @Query() query: SalesReportQueryDto,
   ) {
     return this.reportsService.getSalesReport(actor, query);
+  }
+
+  @ApiOperation({
+    summary: 'Get sales report for a customer within a date range',
+    description:
+      'Returns all orders placed by the given customer between startDate and endDate (inclusive), along with summary totals.',
+  })
+  @Get('customer-sales')
+  getCustomerSalesReport(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: CustomerSalesReportQueryDto,
+  ) {
+    return this.reportsService.getCustomerSalesReport(actor, query);
   }
 }

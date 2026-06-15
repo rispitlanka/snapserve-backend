@@ -4,9 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
+import { OrderPayMethod, OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
+import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 
 @Injectable()
@@ -125,6 +126,115 @@ export class ReportsService {
       netSales: this.decimalToNumber(totalSales.sub(totalRefunds)),
       creditSales: this.decimalToNumber(creditSales),
       sales: items,
+    };
+  }
+
+  async getCustomerSalesReport(actor: AuthUser, query: CustomerSalesReportQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const dateRange = this.parseDateRange(query.startDate, query.endDate);
+
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: query.customerId, restaurantId },
+      select: { id: true, name: true, mobileNumber: true },
+    });
+    if (!customer) {
+      throw new NotFoundException('Customer not found.');
+    }
+
+    const orders = await this.prisma.order.findMany({
+      where: {
+        restaurantId,
+        customerId: query.customerId,
+        invoiceDate: dateRange,
+      },
+      include: {
+        lines: { include: { addons: true } },
+        payments: true,
+        extraCharges: true,
+        placedBy: { select: { id: true, name: true } },
+        receivedBy: { select: { id: true, name: true } },
+        waiter: { select: { id: true, name: true } },
+        register: { select: { id: true, name: true } },
+        table: true,
+      },
+      orderBy: { invoiceDate: 'asc' },
+    });
+
+    let totalSales = new Prisma.Decimal(0);
+    let totalRefunds = new Prisma.Decimal(0);
+    let creditSales = new Prisma.Decimal(0);
+    let totalCashPayments = new Prisma.Decimal(0);
+    let totalCardPayments = new Prisma.Decimal(0);
+    let totalBankPayments = new Prisma.Decimal(0);
+
+    const items = orders.map((o) => {
+      const extraChargeAmount = o.extraCharges.reduce(
+        (sum, e) => sum.add(new Prisma.Decimal(e.amount.toString())),
+        new Prisma.Decimal(0),
+      );
+      const discount = new Prisma.Decimal(
+        o.billDiscountValue ? o.billDiscountValue.toString() : 0,
+      );
+
+      totalSales = totalSales.add(new Prisma.Decimal(o.totalAmount.toString()));
+      totalRefunds = totalRefunds.add(new Prisma.Decimal(o.returnedAmount.toString()));
+      if (o.paymentStatus === OrderPaymentStatus.CREDIT) {
+        creditSales = creditSales.add(new Prisma.Decimal(o.totalAmount.toString()));
+      }
+
+      for (const p of o.payments) {
+        const amount = new Prisma.Decimal(p.amount.toString());
+        if (p.method === OrderPayMethod.CASH) {
+          totalCashPayments = totalCashPayments.add(amount);
+        } else if (p.method === OrderPayMethod.CARD) {
+          totalCardPayments = totalCardPayments.add(amount);
+        } else if (p.method === OrderPayMethod.BANK) {
+          totalBankPayments = totalBankPayments.add(amount);
+        }
+      }
+
+      return {
+        id: o.id,
+        invoiceId: o.invoiceId,
+        invoiceDate: o.invoiceDate,
+        orderType: o.orderType,
+        status: o.status,
+        saleType: o.saleType,
+        totalAmount: o.billTotal,
+        discount,
+        vatAmount: o.vatAmount,
+        serviceCharge: o.serviceChargePercent,
+        extraCharge: extraChargeAmount,
+        netAmount: o.totalAmount,
+        returnedAmount: o.returnedAmount,
+        paymentStatus: o.paymentStatus,
+        remarks: o.remarks,
+        lines: o.lines,
+        payments: o.payments,
+        extraCharges: o.extraCharges,
+        placedBy: o.placedBy,
+        receivedBy: o.receivedBy,
+        waiter: o.waiter,
+        register: o.register,
+        table: o.table,
+      };
+    });
+
+    return {
+      customerId: customer.id,
+      customerName: customer.name,
+      customerMobile: customer.mobileNumber,
+      startDate: query.startDate,
+      endDate: query.endDate,
+      totalOrders: items.length,
+      totalSales: this.decimalToNumber(totalSales),
+      totalRefunds: this.decimalToNumber(totalRefunds),
+      netSales: this.decimalToNumber(totalSales.sub(totalRefunds)),
+      creditSales: this.decimalToNumber(creditSales),
+      totalCashPayments: this.decimalToNumber(totalCashPayments),
+      totalCardPayments: this.decimalToNumber(totalCardPayments),
+      totalBankPayments: this.decimalToNumber(totalBankPayments),
+      orders: items,
     };
   }
 }
