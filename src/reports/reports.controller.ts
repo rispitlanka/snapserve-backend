@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
+import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { ReportsService } from './reports.service';
 
@@ -42,5 +43,18 @@ export class ReportsController {
     @Query() query: CustomerSalesReportQueryDto,
   ) {
     return this.reportsService.getCustomerSalesReport(actor, query);
+  }
+
+  @ApiOperation({
+    summary: 'Get menu item sales summary for a category within a date range',
+    description:
+      'Returns every menu item in the selected category, the quantity sold between startDate and endDate (inclusive), and the individual sales for each item.',
+  })
+  @Get('menu-sales')
+  getMenuSalesReport(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: MenuSalesReportQueryDto,
+  ) {
+    return this.reportsService.getMenuSalesReport(actor, query);
   }
 }

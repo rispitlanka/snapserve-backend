@@ -8,6 +8,7 @@ import { OrderPayMethod, OrderPaymentStatus, OrderStatus, OrderType, Prisma } fr
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
+import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 
 @Injectable()
@@ -235,6 +236,88 @@ export class ReportsService {
       totalCardPayments: this.decimalToNumber(totalCardPayments),
       totalBankPayments: this.decimalToNumber(totalBankPayments),
       orders: items,
+    };
+  }
+
+  async getMenuSalesReport(actor: AuthUser, query: MenuSalesReportQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const dateRange = this.parseDateRange(query.startDate, query.endDate);
+
+    const category = await this.prisma.menuCategory.findFirst({
+      where: { id: query.categoryId, restaurantId },
+      select: { id: true, name: true },
+    });
+    if (!category) {
+      throw new NotFoundException('Menu category not found.');
+    }
+
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { restaurantId, categoryId: category.id },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+
+    const menuItemIds = menuItems.map((m) => m.id);
+
+    const orderLines = menuItemIds.length
+      ? await this.prisma.orderLine.findMany({
+          where: {
+            menuItemId: { in: menuItemIds },
+            order: {
+              restaurantId,
+              orderType: OrderType.SALE,
+              status: OrderStatus.CLOSED,
+              invoiceDate: dateRange,
+            },
+          },
+          include: {
+            order: { select: { id: true, invoiceId: true, invoiceDate: true } },
+          },
+          orderBy: { order: { invoiceDate: 'asc' } },
+        })
+      : [];
+
+    const linesByMenuItem = new Map<string, typeof orderLines>();
+    for (const line of orderLines) {
+      const existing = linesByMenuItem.get(line.menuItemId);
+      if (existing) {
+        existing.push(line);
+      } else {
+        linesByMenuItem.set(line.menuItemId, [line]);
+      }
+    }
+
+    const items = menuItems.map((item) => {
+      const lines = linesByMenuItem.get(item.id) ?? [];
+      const quantitySold = lines.reduce(
+        (sum, l) => sum.add(new Prisma.Decimal(l.quantity.toString())),
+        new Prisma.Decimal(0),
+      );
+
+      return {
+        menuItemId: item.id,
+        menuItemName: item.name,
+        categoryId: category.id,
+        categoryName: category.name,
+        quantitySold: quantitySold.toNumber(),
+        sales: lines.map((l) => ({
+          orderId: l.order.id,
+          invoiceId: l.order.invoiceId,
+          invoiceDate: l.order.invoiceDate,
+          variantName: l.variantName,
+          quantity: l.quantity,
+          unitPrice: l.unitPrice,
+          netAmount: l.netAmount,
+        })),
+      };
+    });
+
+    return {
+      categoryId: category.id,
+      categoryName: category.name,
+      startDate: query.startDate,
+      endDate: query.endDate,
+      items,
     };
   }
 }
