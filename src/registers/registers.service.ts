@@ -362,10 +362,9 @@ export class RegistersService {
           registerAccountId: account.id,
           orderType: OrderType.SALE,
           status: OrderStatus.VOIDED,
-          payments: { some: {} },
         },
         select: {
-          payments: { select: { method: true, amount: true } },
+          totalAmount: true,
         },
       }),
     ]);
@@ -397,12 +396,10 @@ export class RegistersService {
     }
 
     for (const order of voidedOrders) {
-      for (const payment of order.payments) {
-        totalVoided = totalVoided.add(new Prisma.Decimal(payment.amount));
-      }
+      totalVoided = totalVoided.add(new Prisma.Decimal(order.totalAmount));
     }
 
-    const netPaymentReceived = paymentReceived.sub(totalRefunds).sub(totalVoided);
+    const netPaymentReceived = paymentReceived.sub(totalRefunds);
 
     return {
       registerId: actor.registerId,
