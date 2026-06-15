@@ -9,6 +9,7 @@ import type { AuthUser } from '../common/types/auth-user.type';
 import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
 import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
 import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
+import { ProfitLossReportQueryDto } from './dto/profit-loss-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { ReportsService } from './reports.service';
 
@@ -70,5 +71,18 @@ export class ReportsController {
     @Query() query: InventoryUsageReportQueryDto,
   ) {
     return this.reportsService.getInventoryUsageReport(actor, query);
+  }
+
+  @ApiOperation({
+    summary: 'Get profit and loss summary for a date range',
+    description:
+      'Returns Total Sales, Credit Settlement, Total Purchases, Total Expenses, and Net Profit for the given date range (inclusive).',
+  })
+  @Get('profit-and-loss')
+  getProfitAndLossReport(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: ProfitLossReportQueryDto,
+  ) {
+    return this.reportsService.getProfitAndLossReport(actor, query);
   }
 }
