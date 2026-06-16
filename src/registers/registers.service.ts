@@ -379,7 +379,14 @@ export class RegistersService {
 
     for (const order of closedOrders) {
       if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
-        creditSales = creditSales.add(new Prisma.Decimal(order.totalAmount));
+        const paid = order.payments.reduce(
+          (s, p) => s.add(new Prisma.Decimal(p.amount.toString())),
+          new Prisma.Decimal(0),
+        );
+        const outstanding = new Prisma.Decimal(order.totalAmount.toString())
+          .sub(new Prisma.Decimal(order.returnedAmount.toString()))
+          .sub(paid);
+        creditSales = creditSales.add(outstanding.lt(0) ? new Prisma.Decimal(0) : outstanding);
       }
       for (const payment of order.payments) {
         const amount = new Prisma.Decimal(payment.amount);

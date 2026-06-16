@@ -151,7 +151,7 @@ export class DashboardService {
 
     for (const order of closedOrders) {
       if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
-        creditSales = creditSales.add(new Prisma.Decimal(order.totalAmount));
+        creditSales = creditSales.add(this.orderCreditOutstanding(order));
       }
 
       for (const payment of order.payments) {
