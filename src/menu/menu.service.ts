@@ -24,7 +24,12 @@ export class MenuService {
 
   private readonly menuItemDetailInclude = {
     category: true,
-    variants: { include: { variant: true } },
+    variants: {
+      include: {
+        variant: true,
+        ingredients: { include: { inventoryItem: true } },
+      },
+    },
     addons: {
       include: {
         addon: true,
@@ -491,6 +496,58 @@ export class MenuService {
       },
       create: {
         menuItemAddonId: mia.id,
+        inventoryItemId: dto.ingredientId,
+        quantity: new Prisma.Decimal(dto.quantity),
+        unit: dto.unit,
+      },
+      update: {
+        quantity: new Prisma.Decimal(dto.quantity),
+        unit: dto.unit,
+      },
+    });
+
+    return this.prisma.menuItem.findUniqueOrThrow({
+      where: { id: menuItemId },
+      include: this.menuItemDetailInclude,
+    });
+  }
+
+  async addIngredientToMenuItemVariant(
+    actor: AuthUser,
+    menuItemId: string,
+    variantId: string,
+    dto: AddIngredientDto,
+  ) {
+    const restaurantId = this.requireRestaurant(actor);
+
+    const menuItem = await this.prisma.menuItem.findFirst({
+      where: { id: menuItemId, restaurantId },
+      select: { id: true },
+    });
+    if (!menuItem) {
+      throw new NotFoundException('Menu item not found.');
+    }
+
+    const miv = await this.prisma.menuItemVariant.findFirst({
+      where: { menuItemId, variantId },
+      select: { id: true },
+    });
+    if (!miv) {
+      throw new NotFoundException('This variant is not attached to the menu item.');
+    }
+
+    const inv = await this.loadInventoryIngredient(restaurantId, dto.ingredientId);
+    this.assertUnitMatchesInventory(inv.unit, dto.unit);
+
+    await (this.prisma as any).menuItemVariantIngredient.upsert({
+      where: {
+        menuItemVariantId_inventoryItemId: {
+          menuItemVariantId: miv.id,
+          inventoryItemId: dto.ingredientId,
+        },
+      },
+      create: {
+        menuItemVariantId: miv.id,
         inventoryItemId: dto.ingredientId,
         quantity: new Prisma.Decimal(dto.quantity),
         unit: dto.unit,

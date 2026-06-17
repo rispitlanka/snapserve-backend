@@ -91,6 +91,20 @@ export class MenuController {
 
   @ApiOperation({
     summary:
+      'Add or update ingredient for a variant on this menu item (variant must be attached first)',
+  })
+  @Post('items/:id/variants/:variantId/ingredients')
+  addIngredientToMenuItemVariant(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Param('variantId') variantId: string,
+    @Body() dto: AddIngredientDto,
+  ) {
+    return this.menuService.addIngredientToMenuItemVariant(actor, id, variantId, dto);
+  }
+
+  @ApiOperation({
+    summary:
       'Add or update ingredient for an addon on this menu item (addon must be attached first)',
   })
   @Post('items/:id/addons/:addonId/ingredients')

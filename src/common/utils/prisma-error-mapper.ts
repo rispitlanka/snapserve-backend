@@ -135,6 +135,8 @@ function uniqueConstraintMessage(
       'This ingredient is already linked to this menu item.',
     MenuItemAddonIngredient:
       'This ingredient is already linked to this menu addon.',
+    MenuItemVariantIngredient:
+      'This ingredient is already linked to this menu variant.',
   };
 
   if (modelName && byModel[modelName]) {
