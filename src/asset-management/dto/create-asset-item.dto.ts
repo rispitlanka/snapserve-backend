@@ -2,10 +2,15 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateAssetItemDto {
-  @ApiProperty({ example: 'ASSET-001', description: 'Unique identifier for the asset item' })
+  @ApiPropertyOptional({ example: 'ASSET-001', description: 'Unique identifier for the asset item (optional, auto-generated)' })
+  @IsString()
+  @IsOptional()
+  id?: string;
+
+  @ApiProperty({ example: 'SKU-ASSET-001', description: 'SKU or custom asset code' })
   @IsString()
   @IsNotEmpty()
-  id: string;
+  sku!: string;
 
   @ApiProperty({ example: 'Commercial Oven', description: 'Name of the asset item' })
   @IsString()

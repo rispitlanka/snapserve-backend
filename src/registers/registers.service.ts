@@ -182,7 +182,7 @@ export class RegistersService {
         }
         continue;
       }
-      if (order.status === OrderStatus.CLOSED && order.orderType === OrderType.SALE) {
+      if ((order.status === OrderStatus.CLOSED || order.status === OrderStatus.OPEN) && order.orderType === OrderType.SALE) {
         if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
           creditCount++;
           creditSales = creditSales.add(new Prisma.Decimal(order.totalAmount.toString()));
@@ -309,7 +309,7 @@ export class RegistersService {
         where: {
           registerAccountId: account.id,
           orderType: OrderType.SALE,
-          status: OrderStatus.CLOSED,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
           paymentStatus: OrderPaymentStatus.PAID,
         },
         _sum: { totalAmount: true, returnedAmount: true },
@@ -348,7 +348,7 @@ export class RegistersService {
         where: {
           registerAccountId: account.id,
           orderType: OrderType.SALE,
-          status: OrderStatus.CLOSED,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
         },
         select: {
           totalAmount: true,

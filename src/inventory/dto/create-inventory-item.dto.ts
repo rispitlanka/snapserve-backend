@@ -14,16 +14,21 @@ import {
 } from 'class-validator';
 
 export class CreateInventoryItemDto {
-  @ApiProperty({
-    description: 'Unique id for this inventory item (provided by client)',
+  @ApiPropertyOptional({
+    description: 'Unique id for this inventory item (provided by client or auto-generated)',
     example: 'inv-tomato-grade-a',
   })
+  @IsOptional()
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim() : value,
   )
   @IsString()
   @MinLength(1)
-  id!: string;
+  id?: string;
+
+  @ApiProperty({ description: 'SKU or custom item code', example: 'SKU-001' })
+  @IsString()
+  sku!: string;
 
   @ApiProperty({ example: 'Tomato Grade A' })
   @IsString()

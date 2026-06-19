@@ -119,8 +119,9 @@ export class AssetManagementService {
     try {
       return await this.prisma.assetItem.create({
         data: {
-          id: dto.id,
+          ...(dto.id ? { id: dto.id } : {}),
           restaurantId,
+          sku: dto.sku,
           name: dto.name.trim(),
           categoryId: dto.categoryId,
           locationId: dto.locationId,
@@ -130,6 +131,13 @@ export class AssetManagementService {
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const target = (err.meta?.target as string[] | undefined) ?? [];
+        if (target.includes('sku')) {
+          throw new ConflictException('An asset item with this SKU already exists.');
+        }
+        if (target.includes('name')) {
+          throw new ConflictException('An asset item with this name already exists.');
+        }
         throw new ConflictException('An item with this ID or name already exists.');
       }
       throw err;

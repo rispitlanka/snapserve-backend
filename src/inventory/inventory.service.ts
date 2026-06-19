@@ -174,6 +174,7 @@ export class InventoryService {
         data: {
           id: dto.id,
           restaurantId,
+          sku: dto.sku ?? null,
           name: dto.name,
           categoryId: dto.categoryId,
           subCategoryId: dto.subCategoryId ?? null,
@@ -197,6 +198,11 @@ export class InventoryService {
         if (target.includes('id') && target.length === 1) {
           throw new ConflictException(
             'An inventory item with this id already exists. Choose a different id.',
+          );
+        }
+        if (target.includes('sku')) {
+          throw new ConflictException(
+            'An inventory item with this SKU already exists for this restaurant.',
           );
         }
         throw new ConflictException(

@@ -228,8 +228,9 @@ export class MenuService {
     try {
       return await this.prisma.menuItem.create({
         data: {
-          id: dto.id,
+          ...(dto.id ? { id: dto.id } : {}),
           restaurantId,
+          sku: dto.sku,
           name: dto.name,
           categoryId: dto.categoryId,
         menuTypes: dto.menuType,
@@ -258,14 +259,17 @@ export class MenuService {
         error.code === 'P2002'
       ) {
         const target = (error.meta?.target as string[] | undefined) ?? [];
-        if (target.includes('id') && target.length === 1) {
+        if (target.includes('sku')) {
           throw new ConflictException(
-            'A menu item with this id already exists. Choose a different id.',
+            'A menu item with this SKU already exists for this restaurant. Choose a different SKU.',
           );
         }
-        throw new ConflictException(
-          'A menu item with this name already exists for this restaurant. Choose a different name.',
-        );
+        if (target.includes('name')) {
+          throw new ConflictException(
+            'A menu item with this name already exists for this restaurant. Choose a different name.',
+          );
+        }
+        throw new ConflictException('A conflict occurred while creating the menu item.');
       }
       throw error;
     }
