@@ -201,6 +201,7 @@ export class PurchasesService {
       refNo: optionalString('refNo'),
       paymentMethod,
       subTotal: requiredNumber('subTotal'),
+      registerId: optionalString('registerId'),
       items,
     };
   }
