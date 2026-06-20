@@ -454,6 +454,7 @@ export class RegistersService {
     let totalVoided = new Prisma.Decimal(0);
     let creditSales = new Prisma.Decimal(0);
     let creditSettlement = new Prisma.Decimal(0);
+    let creditSettlementCash = new Prisma.Decimal(0);
     
     let cashInTotal = new Prisma.Decimal(0);
     let cashOutTotal = new Prisma.Decimal(0);
@@ -487,6 +488,9 @@ export class RegistersService {
 
       if (payment.order && payment.order.invoiceDate < account.openedAt) {
         creditSettlement = creditSettlement.add(amount);
+        if (payment.method === OrderPayMethod.CASH) {
+          creditSettlementCash = creditSettlementCash.add(amount);
+        }
       }
     }
 
@@ -534,6 +538,9 @@ export class RegistersService {
       .sub(totalExpenses)
       .sub(totalPurchases)
       .sub(pettyCashReimbursement);
+    
+    // Subtract creditSettlementCash from cashPayment so it only represents standard cash sales in the UI
+    cashPayment = cashPayment.sub(creditSettlementCash);
 
     return {
       registerId: actor.registerId,
@@ -545,8 +552,8 @@ export class RegistersService {
       cardPayment: Number(cardPayment.toFixed(2)),
       bankTransfer: Number(bankTransfer.toFixed(2)),
       creditSales: Number(creditSales.toFixed(2)),
-
       creditSettlement: Number(creditSettlement.toFixed(2)),
+      creditSettlementCash: Number(creditSettlementCash.toFixed(2)),
       openingBalance: Number(openingBalance.toFixed(2)),
       cashInTotal: Number(cashInTotal.toFixed(2)),
       cashOutTotal: Number(cashOutTotal.toFixed(2)),
