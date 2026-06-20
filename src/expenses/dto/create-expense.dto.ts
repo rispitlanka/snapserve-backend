@@ -46,4 +46,9 @@ export class CreateExpenseDto {
   @Min(0.01)
   @Type(() => Number)
   amount!: number;
+
+  @ApiPropertyOptional({ description: 'Required when paymentMethod is CASH' })
+  @IsOptional()
+  @IsString()
+  registerId?: string;
 }

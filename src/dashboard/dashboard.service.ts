@@ -113,7 +113,7 @@ export class DashboardService {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
-    const [closedOrders, voidedOrders] = await Promise.all([
+    const [closedOrders, voidedOrders, creditSettlementPayments] = await Promise.all([
       this.prisma.order.findMany({
         where: {
           restaurantId,
@@ -139,6 +139,16 @@ export class DashboardService {
           totalAmount: true,
         },
       }),
+      this.prisma.orderPayment.findMany({
+        where: {
+          createdAt: dateRange,
+          order: {
+            restaurantId,
+            invoiceDate: { lt: dateRange.gte },
+          },
+        },
+        select: { method: true, amount: true },
+      }),
     ]);
 
     let cashPayment = new Prisma.Decimal(0);
@@ -148,6 +158,7 @@ export class DashboardService {
     let totalRefunds = new Prisma.Decimal(0);
     let totalVoided = new Prisma.Decimal(0);
     let creditSales = new Prisma.Decimal(0);
+    let creditSettlement = new Prisma.Decimal(0);
 
     for (const order of closedOrders) {
       if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
@@ -173,6 +184,19 @@ export class DashboardService {
       totalVoided = totalVoided.add(new Prisma.Decimal(order.totalAmount));
     }
 
+    for (const payment of creditSettlementPayments) {
+      const amount = new Prisma.Decimal(payment.amount.toString());
+      paymentReceived = paymentReceived.add(amount);
+      creditSettlement = creditSettlement.add(amount);
+      if (payment.method === OrderPayMethod.CASH) {
+        cashPayment = cashPayment.add(amount);
+      } else if (payment.method === OrderPayMethod.CARD) {
+        cardPayment = cardPayment.add(amount);
+      } else if (payment.method === OrderPayMethod.BANK) {
+        bankTransfer = bankTransfer.add(amount);
+      }
+    }
+
     const netPaymentReceived = paymentReceived.sub(totalRefunds);
 
     return {
@@ -185,6 +209,7 @@ export class DashboardService {
       cardPayment: this.decimalToNumber(cardPayment),
       bankTransfer: this.decimalToNumber(bankTransfer),
       creditSales: this.decimalToNumber(creditSales),
+      creditSettlement: this.decimalToNumber(creditSettlement),
     };
   }
 }

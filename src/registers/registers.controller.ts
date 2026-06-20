@@ -16,6 +16,8 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CreateRegisterDto } from './dto/create-register.dto';
 import { UpdateRegisterDto } from './dto/update-register.dto';
+import { CreateCashMovementDto } from './dto/create-cash-movement.dto';
+import { CloseAccountDto } from './dto/close-account.dto';
 import { RegistersService } from './registers.service';
 
 @ApiTags('Registers')
@@ -60,11 +62,24 @@ export class RegistersController {
     return this.registersService.getAccountOrders(actor);
   }
 
+  @ApiOperation({ summary: 'Log a cash movement (in/out) for the current register account' })
+  @Post('cash-movement')
+  @Roles(Role.CASHIER)
+  logCashMovement(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateCashMovementDto,
+  ) {
+    return this.registersService.logCashMovement(actor, dto);
+  }
+
   @ApiOperation({ summary: 'Close the current open account for the cashier register' })
   @Post('close-account')
   @Roles(Role.CASHIER)
-  closeAccount(@CurrentUser() actor: AuthUser) {
-    return this.registersService.closeAccount(actor);
+  closeAccount(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CloseAccountDto,
+  ) {
+    return this.registersService.closeAccount(actor, dto);
   }
 
   @ApiOperation({ summary: 'Update register details (restaurant admin)' })

@@ -291,6 +291,31 @@ export class PurchasesService {
       },
     }) as any;
 
+    if (dto.paymentMethod === PurchasePaymentMethod.CASH && dto.subTotal > 0) {
+      let registerAccountId: string | undefined;
+      if (dto.registerId) {
+        const openAccount = await this.prisma.registerAccount.findFirst({
+          where: { registerId: dto.registerId, restaurantId, closedAt: null },
+          select: { id: true },
+        });
+        if (openAccount) {
+          registerAccountId = openAccount.id;
+        }
+      }
+      await this.prisma.purchasePayment.create({
+        data: {
+          purchaseId: purchase.id,
+          method: 'CASH',
+          amount: new Prisma.Decimal(dto.subTotal.toFixed(2)),
+          note: 'Initial cash payment',
+          ...(dto.registerId ? { registerId: dto.registerId, registerAccountId } : {}),
+        },
+      });
+    } else if (dto.paymentMethod === PurchasePaymentMethod.CASH) {
+      // In case subtotal is 0, we might not want to create a payment, or we do anyway.
+      // But typically we don't need a cash payment of 0.
+    }
+
     const ops: Prisma.PrismaPromise<unknown>[] = [];
     for (const pItem of purchase.items) {
       const qty = new Prisma.Decimal(pItem.quantity.toString());
@@ -400,6 +425,17 @@ export class PurchasesService {
       ? PurchasePaymentStatus.PAID
       : PurchasePaymentStatus.CREDIT;
 
+    let registerAccountId: string | undefined;
+    if (dto.method === 'CASH' && dto.registerId) {
+      const openAccount = await this.prisma.registerAccount.findFirst({
+        where: { registerId: dto.registerId, restaurantId, closedAt: null },
+        select: { id: true },
+      });
+      if (openAccount) {
+        registerAccountId = openAccount.id;
+      }
+    }
+
     await this.prisma.$transaction([
       this.prisma.purchasePayment.create({
         data: {
@@ -407,6 +443,7 @@ export class PurchasesService {
           method: dto.method,
           amount: payAmount,
           note: dto.note?.trim() || null,
+          ...(dto.method === 'CASH' && dto.registerId ? { registerId: dto.registerId, registerAccountId } : {}),
         },
       }),
       this.prisma.purchase.update({

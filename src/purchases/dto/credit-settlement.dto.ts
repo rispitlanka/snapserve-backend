@@ -21,4 +21,9 @@ export class PurchaseCreditSettlementDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @ApiPropertyOptional({ description: 'Required when method is CASH' })
+  @IsOptional()
+  @IsString()
+  registerId?: string;
 }

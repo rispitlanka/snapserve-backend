@@ -83,6 +83,11 @@ export class CreatePurchaseDto {
   @Type(() => Number)
   subTotal!: number;
 
+  @ApiPropertyOptional({ description: 'Required when paymentMethod is CASH' })
+  @IsOptional()
+  @IsString()
+  registerId?: string;
+
   @ApiProperty({ type: [CreatePurchaseItemDto] })
   @IsArray()
   @ArrayMinSize(1)

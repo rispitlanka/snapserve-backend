@@ -212,8 +212,37 @@ export class AuthService {
       }
 
       if (!openAccount) {
-        await db.registerAccount.create({
-          data: { restaurantId, registerId, openedByUserId: actor.sub },
+        const lastClosedAccount = await db.registerAccount.findFirst({
+          where: { registerId, restaurantId, closedAt: { not: null } },
+          orderBy: { closedAt: 'desc' },
+          select: { closingBalanceOnHand: true },
+        });
+
+        const newAccount = await db.registerAccount.create({
+          data: {
+            restaurantId,
+            registerId,
+            openedByUserId: actor.sub,
+            openingBalance: lastClosedAccount?.closingBalanceOnHand ?? 0,
+          },
+        });
+
+        await db.expense.updateMany({
+          where: {
+            registerId,
+            registerAccountId: null,
+            paymentMethod: 'CASH',
+          },
+          data: { registerAccountId: newAccount.id },
+        });
+
+        await db.purchasePayment.updateMany({
+          where: {
+            registerId,
+            registerAccountId: null,
+            method: 'CASH',
+          },
+          data: { registerAccountId: newAccount.id },
         });
       }
 

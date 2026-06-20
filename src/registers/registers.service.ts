@@ -11,6 +11,8 @@ import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRegisterDto } from './dto/create-register.dto';
 import { UpdateRegisterDto } from './dto/update-register.dto';
+import { CreateCashMovementDto } from './dto/create-cash-movement.dto';
+import { CloseAccountDto } from './dto/close-account.dto';
 
 @Injectable()
 export class RegistersService {
@@ -79,7 +81,7 @@ export class RegistersService {
     return this.ordersService.listByAccountId(account.id, restaurantId);
   }
 
-  async closeAccount(actor: AuthUser) {
+  async closeAccount(actor: AuthUser, dto: CloseAccountDto) {
     if (!actor.registerId) {
       throw new ForbiddenException('No register selected.');
     }
@@ -100,7 +102,12 @@ export class RegistersService {
     const [closedAccount, restaurant, orders, payments, refunds] = await Promise.all([
       this.prisma.registerAccount.update({
         where: { id: account.id },
-        data: { closedAt: new Date(), closedByUserId: actor.sub },
+        data: { 
+          closedAt: new Date(), 
+          closedByUserId: actor.sub,
+          cashOutAtClose: dto.cashOutAtClose,
+          // closingBalance and closingBalanceOnHand will be calculated below
+        },
         include: {
           register: { select: { id: true, name: true } },
           openedBy: { select: { id: true, name: true } },
@@ -153,6 +160,19 @@ export class RegistersService {
         )
         .catch(() => {});
     }
+
+    // Calculate Expected Closing Balance and Closing Balance On Hand
+    const summary = await this.currentAccountPaymentSummary(actor);
+    const expectedClosingBalance = summary.expectedClosingBalance;
+    const closingBalanceOnHand = expectedClosingBalance - dto.cashOutAtClose;
+
+    await this.prisma.registerAccount.update({
+      where: { id: closedAccount.id },
+      data: {
+        closingBalance: expectedClosingBalance,
+        closingBalanceOnHand,
+      },
+    });
 
     return closedAccount;
   }
@@ -357,13 +377,22 @@ export class RegistersService {
 
     const account = await this.prisma.registerAccount.findFirst({
       where: { registerId: actor.registerId, restaurantId, closedAt: null },
-      select: { id: true },
+      select: { id: true, openedAt: true, openingBalance: true },
     });
     if (!account) {
       throw new NotFoundException('No open account found for this register.');
     }
 
-    const [closedOrders, voidedOrders, sessionPayments, sessionRefunds] = await Promise.all([
+    const [
+      closedOrders,
+      voidedOrders,
+      sessionPayments,
+      sessionRefunds,
+      sessionMovements,
+      sessionExpenses,
+      sessionPurchases,
+      sessionPettyCash,
+    ] = await Promise.all([
       this.prisma.order.findMany({
         where: {
           registerAccountId: account.id,
@@ -389,11 +418,31 @@ export class RegistersService {
       }),
       this.prisma.orderPayment.findMany({
         where: { registerAccountId: account.id },
-        select: { method: true, amount: true },
+        select: { method: true, amount: true, order: { select: { invoiceDate: true } } },
       }),
       this.prisma.orderRefund.findMany({
         where: { registerAccountId: account.id },
         select: { method: true, amount: true },
+      }),
+      this.prisma.registerCashMovement.findMany({
+        where: { registerAccountId: account.id },
+        select: { type: true, amount: true },
+      }),
+      this.prisma.expense.findMany({
+        where: { registerAccountId: account.id },
+        select: { amount: true },
+      }),
+      this.prisma.purchasePayment.findMany({
+        where: { registerAccountId: account.id },
+        select: { amount: true },
+      }),
+      this.prisma.pettyCashEntry.findMany({
+        where: {
+          registerId: actor.registerId,
+          createdAt: { gte: account.openedAt },
+          type: 'REIMBURSEMENT',
+        },
+        select: { amount: true },
       }),
     ]);
 
@@ -404,6 +453,13 @@ export class RegistersService {
     let totalRefunds = new Prisma.Decimal(0);
     let totalVoided = new Prisma.Decimal(0);
     let creditSales = new Prisma.Decimal(0);
+    let creditSettlement = new Prisma.Decimal(0);
+    
+    let cashInTotal = new Prisma.Decimal(0);
+    let cashOutTotal = new Prisma.Decimal(0);
+    let totalExpenses = new Prisma.Decimal(0);
+    let totalPurchases = new Prisma.Decimal(0);
+    let pettyCashReimbursement = new Prisma.Decimal(0);
 
     for (const order of closedOrders) {
       if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
@@ -428,6 +484,10 @@ export class RegistersService {
       } else if (payment.method === OrderPayMethod.BANK) {
         bankTransfer = bankTransfer.add(amount);
       }
+
+      if (payment.order && payment.order.invoiceDate < account.openedAt) {
+        creditSettlement = creditSettlement.add(amount);
+      }
     }
 
     for (const refund of sessionRefunds) {
@@ -446,7 +506,34 @@ export class RegistersService {
       totalVoided = totalVoided.add(new Prisma.Decimal(order.totalAmount.toString()));
     }
 
+    for (const mov of sessionMovements || []) {
+      const amount = new Prisma.Decimal(mov.amount.toString());
+      if (mov.type === 'CASH_IN') cashInTotal = cashInTotal.add(amount);
+      if (mov.type === 'CASH_OUT') cashOutTotal = cashOutTotal.add(amount);
+    }
+    
+    for (const exp of sessionExpenses || []) {
+      totalExpenses = totalExpenses.add(new Prisma.Decimal(exp.amount.toString()));
+    }
+    
+    for (const pur of sessionPurchases || []) {
+      totalPurchases = totalPurchases.add(new Prisma.Decimal(pur.amount.toString()));
+    }
+    
+    for (const pc of sessionPettyCash || []) {
+      pettyCashReimbursement = pettyCashReimbursement.add(new Prisma.Decimal(pc.amount.toString()));
+    }
+
     const netPaymentReceived = paymentReceived.sub(totalRefunds);
+
+    const openingBalance = new Prisma.Decimal(account.openingBalance.toString());
+    const expectedClosingBalance = openingBalance
+      .add(cashPayment)
+      .add(cashInTotal)
+      .sub(cashOutTotal)
+      .sub(totalExpenses)
+      .sub(totalPurchases)
+      .sub(pettyCashReimbursement);
 
     return {
       registerId: actor.registerId,
@@ -458,7 +545,43 @@ export class RegistersService {
       cardPayment: Number(cardPayment.toFixed(2)),
       bankTransfer: Number(bankTransfer.toFixed(2)),
       creditSales: Number(creditSales.toFixed(2)),
+
+      creditSettlement: Number(creditSettlement.toFixed(2)),
+      openingBalance: Number(openingBalance.toFixed(2)),
+      cashInTotal: Number(cashInTotal.toFixed(2)),
+      cashOutTotal: Number(cashOutTotal.toFixed(2)),
+      totalExpenses: Number(totalExpenses.toFixed(2)),
+      totalPurchases: Number(totalPurchases.toFixed(2)),
+      pettyCashReimbursement: Number(pettyCashReimbursement.toFixed(2)),
+      expectedClosingBalance: Number(expectedClosingBalance.toFixed(2)),
     };
+  }
+
+  async logCashMovement(actor: AuthUser, dto: CreateCashMovementDto) {
+    if (!actor.registerId) {
+      throw new ForbiddenException('No register selected.');
+    }
+    const restaurantId = this.requireRestaurant(actor);
+
+    const account = await this.prisma.registerAccount.findFirst({
+      where: { registerId: actor.registerId, restaurantId, closedAt: null },
+      select: { id: true },
+    });
+    if (!account) {
+      throw new NotFoundException('No open account found for this register.');
+    }
+
+    return this.prisma.registerCashMovement.create({
+      data: {
+        restaurantId,
+        registerAccountId: account.id,
+        type: dto.type,
+        method: dto.method,
+        amount: dto.amount,
+        note: dto.note,
+        createdByUserId: actor.sub,
+      },
+    });
   }
 
   async update(actor: AuthUser, id: string, dto: UpdateRegisterDto) {

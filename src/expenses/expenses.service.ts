@@ -20,8 +20,23 @@ export class ExpensesService {
     return actor.restaurantId;
   }
 
-  create(actor: AuthUser, dto: CreateExpenseDto) {
+  async create(actor: AuthUser, dto: CreateExpenseDto) {
     const restaurantId = this.requireRestaurant(actor);
+    
+    let registerAccountId: string | undefined;
+    if (dto.paymentMethod === 'CASH') {
+      if (!dto.registerId) {
+        throw new ForbiddenException('A register must be selected when payment method is CASH.');
+      }
+      const openAccount = await this.prisma.registerAccount.findFirst({
+        where: { registerId: dto.registerId, restaurantId, closedAt: null },
+        select: { id: true },
+      });
+      if (openAccount) {
+        registerAccountId = openAccount.id;
+      }
+    }
+
     return this.prisma.expense.create({
       data: {
         restaurantId,
@@ -33,9 +48,14 @@ export class ExpensesService {
         paymentMethod: dto.paymentMethod,
         amount: new Prisma.Decimal(dto.amount.toFixed(2)),
         createdByUserId: actor.sub,
+        ...(dto.paymentMethod === 'CASH' && dto.registerId ? {
+          registerId: dto.registerId,
+          registerAccountId,
+        } : {}),
       },
       include: {
         createdBy: { select: { id: true, name: true } },
+        register: { select: { id: true, name: true } },
       },
     });
   }
@@ -46,6 +66,7 @@ export class ExpensesService {
       where: { restaurantId },
       include: {
         createdBy: { select: { id: true, name: true } },
+        register: { select: { id: true, name: true } },
       },
       orderBy: { expenseDate: 'desc' },
     });
@@ -55,10 +76,24 @@ export class ExpensesService {
     const restaurantId = this.requireRestaurant(actor);
     const existing = await this.prisma.expense.findFirst({
       where: { id, restaurantId },
-      select: { id: true },
+      select: { id: true, paymentMethod: true, registerId: true },
     });
     if (!existing) {
       throw new NotFoundException('Expense not found.');
+    }
+
+    let registerAccountId: string | undefined;
+    if (dto.paymentMethod === 'CASH' || (existing.paymentMethod === 'CASH' && dto.paymentMethod === undefined)) {
+      const targetRegisterId = dto.registerId || existing.registerId;
+      if (targetRegisterId) {
+        const openAccount = await this.prisma.registerAccount.findFirst({
+          where: { registerId: targetRegisterId, restaurantId, closedAt: null },
+          select: { id: true },
+        });
+        if (openAccount) {
+          registerAccountId = openAccount.id;
+        }
+      }
     }
 
     return this.prisma.expense.update({
@@ -79,9 +114,16 @@ export class ExpensesService {
         ...(dto.amount !== undefined
           ? { amount: new Prisma.Decimal(dto.amount.toFixed(2)) }
           : {}),
+        ...(dto.paymentMethod === 'CASH' || dto.registerId
+          ? { 
+              registerId: dto.registerId,
+              registerAccountId,
+            }
+          : {}),
       },
       include: {
         createdBy: { select: { id: true, name: true } },
+        register: { select: { id: true, name: true } },
       },
     });
   }

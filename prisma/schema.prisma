@@ -75,6 +75,7 @@ model Restaurant {
   billTemplate               String?
   createdAt                  DateTime                     @default(now())
   updatedAt                  DateTime                     @updatedAt
+  registerCashMovements      RegisterCashMovement[]
 }
 
 enum PrintSettingType {
@@ -120,20 +121,24 @@ enum ExpensePaymentMethod {
 }
 
 model Expense {
-  id              String               @id @default(cuid())
-  restaurantId    String
-  restaurant      Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  expenseDate     DateTime
-  refNo           String?
-  payeeName       String?
-  description     String?
-  category        ExpenseCategory
-  paymentMethod   ExpensePaymentMethod
-  amount          Decimal              @db.Decimal(12, 2)
-  createdByUserId String
-  createdBy       User                 @relation("ExpenseCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  id                String               @id @default(cuid())
+  restaurantId      String
+  restaurant        Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  expenseDate       DateTime
+  refNo             String?
+  payeeName         String?
+  description       String?
+  category          ExpenseCategory
+  paymentMethod     ExpensePaymentMethod
+  amount            Decimal              @db.Decimal(12, 2)
+  createdByUserId   String
+  createdBy         User                 @relation("ExpenseCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  registerId        String?
+  register          Register?            @relation(fields: [registerId], references: [id], onDelete: SetNull)
+  registerAccountId String?
+  registerAccount   RegisterAccount?     @relation(fields: [registerAccountId], references: [id], onDelete: SetNull)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 }
 
 model User {
@@ -159,6 +164,7 @@ model User {
   closedRegisterAccounts RegisterAccount[]        @relation("AccountClosedBy")
   pettyCashOpenings      PettyCashOpening[]
   pettyCashEntries       PettyCashEntry[]
+  registerCashMovements  RegisterCashMovement[]
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
 
@@ -478,13 +484,17 @@ model PurchaseItem {
 }
 
 model PurchasePayment {
-  id         String                   @id @default(cuid())
-  purchaseId String
-  purchase   Purchase                 @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
-  method     PurchaseSettlementMethod
-  amount     Decimal                  @db.Decimal(12, 2)
-  note       String?
-  createdAt  DateTime                 @default(now())
+  id                String                   @id @default(cuid())
+  purchaseId        String
+  purchase          Purchase                 @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  method            PurchaseSettlementMethod
+  amount            Decimal                  @db.Decimal(12, 2)
+  note              String?
+  registerId        String?
+  register          Register?                @relation(fields: [registerId], references: [id], onDelete: SetNull)
+  registerAccountId String?
+  registerAccount   RegisterAccount?         @relation(fields: [registerAccountId], references: [id], onDelete: SetNull)
+  createdAt         DateTime                 @default(now())
 }
 
 enum OrderStatus {
@@ -620,6 +630,8 @@ model Register {
   pettyCashEntries    PettyCashEntry[]
   createdAt           DateTime                 @default(now())
   updatedAt           DateTime                 @updatedAt
+  expenses            Expense[]
+  purchasePayments    PurchasePayment[]
 
   @@unique([restaurantId, name])
 }
@@ -659,20 +671,28 @@ model CashierRegisterSession {
 }
 
 model RegisterAccount {
-  id             String         @id @default(cuid())
-  restaurantId   String
-  restaurant     Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  registerId     String
-  register       Register       @relation(fields: [registerId], references: [id], onDelete: Cascade)
-  openedAt       DateTime       @default(now())
-  closedAt       DateTime?
-  openedByUserId String
-  openedBy       User           @relation("AccountOpenedBy", fields: [openedByUserId], references: [id], onDelete: Restrict)
-  closedByUserId String?
-  closedBy       User?          @relation("AccountClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
-  orders         Order[]
-  payments       OrderPayment[]
-  refunds        OrderRefund[]
+  id                   String     @id @default(cuid())
+  restaurantId         String
+  restaurant           Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  registerId           String
+  register             Register   @relation(fields: [registerId], references: [id], onDelete: Cascade)
+  openedAt             DateTime   @default(now())
+  closedAt             DateTime?
+  openedByUserId       String
+  openedBy             User       @relation("AccountOpenedBy", fields: [openedByUserId], references: [id], onDelete: Restrict)
+  closedByUserId       String?
+  closedBy             User?      @relation("AccountClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  openingBalance       Decimal    @default(0) @db.Decimal(12, 2)
+  closingBalance       Decimal?   @db.Decimal(12, 2)
+  cashOutAtClose       Decimal?   @db.Decimal(12, 2)
+  closingBalanceOnHand Decimal?   @db.Decimal(12, 2)
+
+  orders           Order[]
+  payments         OrderPayment[]
+  refunds          OrderRefund[]
+  expenses         Expense[]
+  purchasePayments PurchasePayment[]
+  cashMovements    RegisterCashMovement[]
 
   @@index([restaurantId, registerId, closedAt])
 }
@@ -722,6 +742,31 @@ model PettyCashEntry {
 
   @@index([restaurantId, registerId, date])
   @@index([restaurantId, registerId, sessionId])
+}
+
+enum CashMovementType {
+  CASH_IN
+  CASH_OUT
+}
+
+enum CashMovementMethod {
+  BANK
+  OWNER
+}
+
+model RegisterCashMovement {
+  id                String             @id @default(cuid())
+  restaurantId      String
+  restaurant        Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  registerAccountId String
+  registerAccount   RegisterAccount    @relation(fields: [registerAccountId], references: [id], onDelete: Cascade)
+  type              CashMovementType
+  method            CashMovementMethod
+  amount            Decimal            @db.Decimal(12, 2)
+  note              String?
+  createdByUserId   String
+  createdBy         User               @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt         DateTime           @default(now())
 }
 
 model OrderLine {
