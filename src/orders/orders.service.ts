@@ -698,7 +698,7 @@ export class OrdersService {
         where: {
           restaurantId,
           orderType: OrderType.SALE,
-          status: OrderStatus.CLOSED,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
           invoiceDate: { gte: start, lt: end },
           ...registerFilter,
         },

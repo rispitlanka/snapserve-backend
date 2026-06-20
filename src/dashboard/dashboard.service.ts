@@ -61,7 +61,7 @@ export class DashboardService {
         where: {
           restaurantId,
           orderType: OrderType.SALE,
-          status: OrderStatus.CLOSED,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
           invoiceDate: dateRange,
         },
         _sum: { totalAmount: true, returnedAmount: true },
@@ -78,7 +78,7 @@ export class DashboardService {
         where: {
           restaurantId,
           orderType: OrderType.SALE,
-          status: OrderStatus.CLOSED,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
           paymentStatus: OrderPaymentStatus.CREDIT,
           invoiceDate: dateRange,
         },
@@ -118,7 +118,7 @@ export class DashboardService {
         where: {
           restaurantId,
           orderType: OrderType.SALE,
-          status: OrderStatus.CLOSED,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
           invoiceDate: dateRange,
         },
         select: {
