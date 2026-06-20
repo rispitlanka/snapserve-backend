@@ -99,6 +99,11 @@ export class RegistersService {
       );
     }
 
+    // Calculate Expected Closing Balance BEFORE closing the account
+    const summary = await this.currentAccountPaymentSummary(actor);
+    const expectedClosingBalance = summary.expectedClosingBalance;
+    const closingBalanceOnHand = expectedClosingBalance - dto.cashOutAtClose;
+
     const [closedAccount, restaurant, orders, payments, refunds] = await Promise.all([
       this.prisma.registerAccount.update({
         where: { id: account.id },
@@ -106,7 +111,8 @@ export class RegistersService {
           closedAt: new Date(), 
           closedByUserId: actor.sub,
           cashOutAtClose: dto.cashOutAtClose,
-          // closingBalance and closingBalanceOnHand will be calculated below
+          closingBalance: expectedClosingBalance,
+          closingBalanceOnHand,
         },
         include: {
           register: { select: { id: true, name: true } },
@@ -160,19 +166,6 @@ export class RegistersService {
         )
         .catch(() => {});
     }
-
-    // Calculate Expected Closing Balance and Closing Balance On Hand
-    const summary = await this.currentAccountPaymentSummary(actor);
-    const expectedClosingBalance = summary.expectedClosingBalance;
-    const closingBalanceOnHand = expectedClosingBalance - dto.cashOutAtClose;
-
-    await this.prisma.registerAccount.update({
-      where: { id: closedAccount.id },
-      data: {
-        closingBalance: expectedClosingBalance,
-        closingBalanceOnHand,
-      },
-    });
 
     return closedAccount;
   }
