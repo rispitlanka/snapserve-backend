@@ -635,7 +635,26 @@ export class OrdersService {
     if (!order) {
       throw new NotFoundException('Order not found.');
     }
-    return order;
+
+    const menuItemIds = order.lines.map((l) => l.menuItemId);
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { id: { in: menuItemIds } },
+      select: { id: true, sku: true },
+    });
+    const skuMap = new Map(menuItems.map((m) => [m.id, m.sku]));
+
+    const mappedLines = order.lines.map((line) => {
+      const { menuItemId, ...rest } = line;
+      return {
+        ...rest,
+        menuItemSku: skuMap.get(menuItemId) || null,
+      };
+    });
+
+    return {
+      ...order,
+      lines: mappedLines,
+    };
   }
 
   async listSales(actor: AuthUser) {
