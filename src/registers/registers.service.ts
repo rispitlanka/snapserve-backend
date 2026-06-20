@@ -521,7 +521,7 @@ export class RegistersService {
       pettyCashReimbursement = pettyCashReimbursement.add(new Prisma.Decimal(pc.amount.toString()));
     }
 
-    const netPaymentReceived = paymentReceived.sub(totalRefunds);
+    // We will recalculate paymentReceived below instead of using the raw aggregated sum
 
     const openingBalance = new Prisma.Decimal(account.openingBalance.toString());
     const expectedClosingBalance = openingBalance
@@ -534,6 +534,9 @@ export class RegistersService {
     
     // Subtract creditSettlementCash from cashPayment so it only represents standard cash sales in the UI
     cashPayment = cashPayment.sub(creditSettlementCash);
+
+    // Ensure paymentReceived exactly matches the sum of Cash, Card, and Bank after all deductions
+    const netPaymentReceived = cashPayment.add(cardPayment).add(bankTransfer);
 
     return {
       registerId: actor.registerId,
