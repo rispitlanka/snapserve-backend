@@ -178,7 +178,48 @@ export class OrdersService {
       throw new NotFoundException('Invoice not found');
     }
 
-    return order;
+    const menuItemIds = order.lines.map((l) => l.menuItemId);
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { id: { in: menuItemIds } },
+      select: { id: true, sku: true },
+    });
+    const skuMap = new Map(menuItems.map((m) => [m.id, m.sku]));
+
+    const mappedLines = order.lines.map((line) => {
+      const { menuItemId, ...rest } = line;
+      return {
+        ...rest,
+        menuItemSku: skuMap.get(menuItemId) || null,
+      };
+    });
+
+    const restaurantData = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { billTemplate: true },
+    });
+
+    let billTemplate = restaurantData?.billTemplate;
+
+    if (!billTemplate) {
+      const config = await this.prisma.systemConfig.findUnique({
+        where: { id: 'global' },
+        select: { billTemplate: true },
+      });
+      billTemplate = config?.billTemplate || '';
+    }
+
+    const printSetting = await this.prisma.printSetting.findUnique({
+      where: { restaurantId_type: { restaurantId, type: 'BILL' } },
+    });
+
+    return {
+      order: {
+        ...order,
+        lines: mappedLines,
+      },
+      template: billTemplate,
+      printSettings: { settings: printSetting?.settings || {} },
+    };
   }
 
   async create(actor: AuthUser, dto: CreateOrderDto) {
