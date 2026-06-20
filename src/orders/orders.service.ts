@@ -793,15 +793,7 @@ export class OrdersService {
 
     for (const payment of creditSettlementPayments) {
       const amount = new Prisma.Decimal(payment.amount.toString());
-      paymentReceived = paymentReceived.add(amount);
       creditSettlement = creditSettlement.add(amount);
-      if (payment.method === OrderPayMethod.CASH) {
-        cashPayment = cashPayment.add(amount);
-      } else if (payment.method === OrderPayMethod.CARD) {
-        cardPayment = cardPayment.add(amount);
-      } else if (payment.method === OrderPayMethod.BANK) {
-        bankTransfer = bankTransfer.add(amount);
-      }
     }
 
     const netPaymentReceived = paymentReceived.sub(totalRefunds);
