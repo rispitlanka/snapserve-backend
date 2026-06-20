@@ -152,6 +152,35 @@ export class OrdersService {
     });
   }
 
+  async getPublicBill(invoiceId: string, restaurantId: string) {
+    if (!invoiceId || !restaurantId) {
+      throw new NotFoundException('Invoice not found');
+    }
+
+    const order = await this.prisma.order.findUnique({
+      where: { restaurantId_invoiceId: { restaurantId, invoiceId } },
+      include: {
+        ...this.orderInclude,
+        restaurant: {
+          select: {
+            id: true,
+            name: true,
+            mobileNumber: true,
+            email: true,
+            addressLine1: true,
+            logoUrl: true,
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Invoice not found');
+    }
+
+    return order;
+  }
+
   async create(actor: AuthUser, dto: CreateOrderDto) {
     const restaurantId = this.requireRestaurant(actor);
     if (!actor.registerId) {
