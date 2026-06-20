@@ -302,7 +302,7 @@ export class PurchasesService {
           registerAccountId = openAccount.id;
         }
       }
-      await this.prisma.purchasePayment.create({
+      const payment = await this.prisma.purchasePayment.create({
         data: {
           purchaseId: purchase.id,
           method: 'CASH',
@@ -311,6 +311,7 @@ export class PurchasesService {
           ...(dto.registerId ? { registerId: dto.registerId, registerAccountId } : {}),
         },
       });
+      purchase.payments.push(payment);
     } else if (dto.paymentMethod === PurchasePaymentMethod.CASH) {
       // In case subtotal is 0, we might not want to create a payment, or we do anyway.
       // But typically we don't need a cash payment of 0.
