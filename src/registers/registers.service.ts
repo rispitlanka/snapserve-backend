@@ -97,7 +97,7 @@ export class RegistersService {
       );
     }
 
-    const [closedAccount, restaurant, orders] = await Promise.all([
+    const [closedAccount, restaurant, orders, payments, refunds] = await Promise.all([
       this.prisma.registerAccount.update({
         where: { id: account.id },
         data: { closedAt: new Date(), closedByUserId: actor.sub },
@@ -122,6 +122,14 @@ export class RegistersService {
           payments: { select: { method: true, amount: true } },
         },
       }),
+      this.prisma.orderPayment.findMany({
+        where: { registerAccountId: account.id },
+        select: { method: true, amount: true },
+      }),
+      this.prisma.orderRefund.findMany({
+        where: { registerAccountId: account.id },
+        select: { amount: true },
+      }),
     ]);
 
     if (restaurant?.email) {
@@ -133,6 +141,8 @@ export class RegistersService {
         openedBy: closedAccount.openedBy?.name ?? 'Unknown',
         closedBy: closedAccount.closedBy?.name ?? 'Unknown',
         orders,
+        payments,
+        refunds,
       });
 
       this.emailService
@@ -162,6 +172,8 @@ export class RegistersService {
       returnedAmount: Prisma.Decimal;
       payments: Array<{ method: string; amount: Prisma.Decimal }>;
     }>;
+    payments: Array<{ method: string; amount: Prisma.Decimal }>;
+    refunds: Array<{ amount: Prisma.Decimal }>;
   }): string {
     let totalSales = new Prisma.Decimal(0);
     let totalRefunds = new Prisma.Decimal(0);
@@ -190,14 +202,18 @@ export class RegistersService {
           paidCount++;
         }
         totalSales = totalSales.add(new Prisma.Decimal(order.totalAmount.toString()));
-        totalRefunds = totalRefunds.add(new Prisma.Decimal(order.returnedAmount.toString()));
-        for (const p of order.payments) {
-          const amt = new Prisma.Decimal(p.amount.toString());
-          if (p.method === OrderPayMethod.CASH) cashTotal = cashTotal.add(amt);
-          else if (p.method === OrderPayMethod.CARD) cardTotal = cardTotal.add(amt);
-          else if (p.method === OrderPayMethod.BANK) bankTotal = bankTotal.add(amt);
-        }
       }
+    }
+
+    for (const p of data.payments) {
+      const amt = new Prisma.Decimal(p.amount.toString());
+      if (p.method === OrderPayMethod.CASH) cashTotal = cashTotal.add(amt);
+      else if (p.method === OrderPayMethod.CARD) cardTotal = cardTotal.add(amt);
+      else if (p.method === OrderPayMethod.BANK) bankTotal = bankTotal.add(amt);
+    }
+
+    for (const r of data.refunds) {
+      totalRefunds = totalRefunds.add(new Prisma.Decimal(r.amount.toString()));
     }
 
     const netReceived = totalSales.sub(totalRefunds).sub(creditSales);
@@ -343,7 +359,7 @@ export class RegistersService {
       throw new NotFoundException('No open account found for this register.');
     }
 
-    const [closedOrders, voidedOrders] = await Promise.all([
+    const [closedOrders, voidedOrders, sessionPayments, sessionRefunds] = await Promise.all([
       this.prisma.order.findMany({
         where: {
           registerAccountId: account.id,
@@ -367,6 +383,14 @@ export class RegistersService {
           totalAmount: true,
         },
       }),
+      this.prisma.orderPayment.findMany({
+        where: { registerAccountId: account.id },
+        select: { method: true, amount: true },
+      }),
+      this.prisma.orderRefund.findMany({
+        where: { registerAccountId: account.id },
+        select: { amount: true },
+      }),
     ]);
 
     let cashPayment = new Prisma.Decimal(0);
@@ -388,22 +412,26 @@ export class RegistersService {
           .sub(paid);
         creditSales = creditSales.add(outstanding.lt(0) ? new Prisma.Decimal(0) : outstanding);
       }
-      for (const payment of order.payments) {
-        const amount = new Prisma.Decimal(payment.amount);
-        paymentReceived = paymentReceived.add(amount);
-        if (payment.method === OrderPayMethod.CASH) {
-          cashPayment = cashPayment.add(amount);
-        } else if (payment.method === OrderPayMethod.CARD) {
-          cardPayment = cardPayment.add(amount);
-        } else if (payment.method === OrderPayMethod.BANK) {
-          bankTransfer = bankTransfer.add(amount);
-        }
+    }
+
+    for (const payment of sessionPayments) {
+      const amount = new Prisma.Decimal(payment.amount.toString());
+      paymentReceived = paymentReceived.add(amount);
+      if (payment.method === OrderPayMethod.CASH) {
+        cashPayment = cashPayment.add(amount);
+      } else if (payment.method === OrderPayMethod.CARD) {
+        cardPayment = cardPayment.add(amount);
+      } else if (payment.method === OrderPayMethod.BANK) {
+        bankTransfer = bankTransfer.add(amount);
       }
-      totalRefunds = totalRefunds.add(new Prisma.Decimal(order.returnedAmount));
+    }
+
+    for (const refund of sessionRefunds) {
+      totalRefunds = totalRefunds.add(new Prisma.Decimal(refund.amount.toString()));
     }
 
     for (const order of voidedOrders) {
-      totalVoided = totalVoided.add(new Prisma.Decimal(order.totalAmount));
+      totalVoided = totalVoided.add(new Prisma.Decimal(order.totalAmount.toString()));
     }
 
     const netPaymentReceived = paymentReceived.sub(totalRefunds);

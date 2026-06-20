@@ -592,6 +592,7 @@ model Order {
   loyaltyPointsEarned  Decimal                      @default(0) @db.Decimal(12, 2)
   lines                OrderLine[]
   payments             OrderPayment[]
+  refunds              OrderRefund[]
   extraCharges         OrderExtraCharge[]
   inventoryMovements   InventoryMovement[]
   loyaltyTransactions  CustomerLoyaltyTransaction[]
@@ -658,18 +659,20 @@ model CashierRegisterSession {
 }
 
 model RegisterAccount {
-  id             String     @id @default(cuid())
+  id             String         @id @default(cuid())
   restaurantId   String
-  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant     Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   registerId     String
-  register       Register   @relation(fields: [registerId], references: [id], onDelete: Cascade)
-  openedAt       DateTime   @default(now())
+  register       Register       @relation(fields: [registerId], references: [id], onDelete: Cascade)
+  openedAt       DateTime       @default(now())
   closedAt       DateTime?
   openedByUserId String
-  openedBy       User       @relation("AccountOpenedBy", fields: [openedByUserId], references: [id], onDelete: Restrict)
+  openedBy       User           @relation("AccountOpenedBy", fields: [openedByUserId], references: [id], onDelete: Restrict)
   closedByUserId String?
-  closedBy       User?      @relation("AccountClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  closedBy       User?          @relation("AccountClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
   orders         Order[]
+  payments       OrderPayment[]
+  refunds        OrderRefund[]
 
   @@index([restaurantId, registerId, closedAt])
 }
@@ -749,12 +752,24 @@ model OrderLineAddon {
 }
 
 model OrderPayment {
-  id        String         @id @default(cuid())
-  orderId   String
-  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  method    OrderPayMethod
-  amount    Decimal        @db.Decimal(12, 2)
-  createdAt DateTime       @default(now())
+  id                String           @id @default(cuid())
+  orderId           String
+  order             Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method            OrderPayMethod
+  amount            Decimal          @db.Decimal(12, 2)
+  createdAt         DateTime         @default(now())
+  registerAccountId String?
+  registerAccount   RegisterAccount? @relation(fields: [registerAccountId], references: [id])
+}
+
+model OrderRefund {
+  id                String           @id @default(cuid())
+  orderId           String
+  order             Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  registerAccountId String?
+  registerAccount   RegisterAccount? @relation(fields: [registerAccountId], references: [id])
+  amount            Decimal          @db.Decimal(12, 2)
+  createdAt         DateTime         @default(now())
 }
 
 model OrderExtraCharge {

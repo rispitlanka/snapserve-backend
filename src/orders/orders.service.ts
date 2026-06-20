@@ -485,12 +485,16 @@ export class OrdersService {
             };
           }),
         },
-        payments: {
-          create: dto.payments.map((p) => ({
-            method: p.method,
-            amount: new Prisma.Decimal(p.amount.toFixed(2)),
-          })),
-        },
+        payments:
+          dto.payments.length > 0
+            ? {
+                create: dto.payments.map((p) => ({
+                  method: p.method,
+                  amount: new Prisma.Decimal(p.amount.toString()),
+                  registerAccountId: openAccount.id,
+                })),
+              }
+            : undefined,
         extraCharges: {
           create: dto.extraCharges.map((e) => ({
             reason: e.reason,
@@ -993,12 +997,21 @@ export class OrdersService {
       ? OrderPaymentStatus.PAID
       : OrderPaymentStatus.CREDIT;
 
+    let activeRegisterAccountId: string | undefined;
+    if (actor.registerId) {
+      const activeAccount = await this.prisma.registerAccount.findFirst({
+        where: { registerId: actor.registerId, closedAt: null },
+      });
+      activeRegisterAccountId = activeAccount?.id;
+    }
+
     const settleOps: Prisma.PrismaPromise<unknown>[] = [
       this.prisma.orderPayment.create({
         data: {
           orderId,
           method: dto.method,
           amount: payAmount,
+          registerAccountId: activeRegisterAccountId,
         },
       }),
       this.prisma.order.update({
@@ -1156,6 +1169,14 @@ export class OrdersService {
       );
     }
 
+    let activeRegisterAccountId: string | undefined;
+    if (actor.registerId) {
+      const activeAccount = await this.prisma.registerAccount.findFirst({
+        where: { registerId: actor.registerId, closedAt: null },
+      });
+      activeRegisterAccountId = activeAccount?.id;
+    }
+
     const refundOps: Prisma.PrismaPromise<unknown>[] = [];
     for (const [orderLineId, qtyDelta] of lineQtyUpdates) {
       refundOps.push(
@@ -1169,6 +1190,13 @@ export class OrdersService {
       this.prisma.order.update({
         where: { id: orderId },
         data: { returnedAmount: { increment: totalRefund } },
+      }),
+      this.prisma.orderRefund.create({
+        data: {
+          orderId,
+          registerAccountId: activeRegisterAccountId,
+          amount: totalRefund,
+        },
       }),
     );
     refundOps.push(
