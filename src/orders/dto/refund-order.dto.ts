@@ -9,6 +9,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { OrderPaymentLineDto } from './create-order.dto';
 
 export class RefundOrderLineDto {
   @ApiProperty({ description: 'Order line id' })
@@ -51,4 +52,11 @@ export class RefundOrderDto {
   @ValidateNested({ each: true })
   @Type(() => RefundOrderLineDto)
   items!: RefundOrderLineDto[];
+
+  @ApiPropertyOptional({ type: [OrderPaymentLineDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => OrderPaymentLineDto)
+  refunds?: OrderPaymentLineDto[];
 }

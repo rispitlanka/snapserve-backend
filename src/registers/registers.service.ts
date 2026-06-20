@@ -128,7 +128,7 @@ export class RegistersService {
       }),
       this.prisma.orderRefund.findMany({
         where: { registerAccountId: account.id },
-        select: { amount: true },
+        select: { method: true, amount: true },
       }),
     ]);
 
@@ -173,7 +173,7 @@ export class RegistersService {
       payments: Array<{ method: string; amount: Prisma.Decimal }>;
     }>;
     payments: Array<{ method: string; amount: Prisma.Decimal }>;
-    refunds: Array<{ amount: Prisma.Decimal }>;
+    refunds: Array<{ method: string; amount: Prisma.Decimal }>;
   }): string {
     let totalSales = new Prisma.Decimal(0);
     let totalRefunds = new Prisma.Decimal(0);
@@ -213,7 +213,11 @@ export class RegistersService {
     }
 
     for (const r of data.refunds) {
-      totalRefunds = totalRefunds.add(new Prisma.Decimal(r.amount.toString()));
+      const amt = new Prisma.Decimal(r.amount.toString());
+      totalRefunds = totalRefunds.add(amt);
+      if (r.method === OrderPayMethod.CASH) cashTotal = cashTotal.sub(amt);
+      else if (r.method === OrderPayMethod.CARD) cardTotal = cardTotal.sub(amt);
+      else if (r.method === OrderPayMethod.BANK) bankTotal = bankTotal.sub(amt);
     }
 
     const netReceived = totalSales.sub(totalRefunds).sub(creditSales);
@@ -389,7 +393,7 @@ export class RegistersService {
       }),
       this.prisma.orderRefund.findMany({
         where: { registerAccountId: account.id },
-        select: { amount: true },
+        select: { method: true, amount: true },
       }),
     ]);
 
@@ -427,7 +431,15 @@ export class RegistersService {
     }
 
     for (const refund of sessionRefunds) {
-      totalRefunds = totalRefunds.add(new Prisma.Decimal(refund.amount.toString()));
+      const amount = new Prisma.Decimal(refund.amount.toString());
+      totalRefunds = totalRefunds.add(amount);
+      if (refund.method === OrderPayMethod.CASH) {
+        cashPayment = cashPayment.sub(amount);
+      } else if (refund.method === OrderPayMethod.CARD) {
+        cardPayment = cardPayment.sub(amount);
+      } else if (refund.method === OrderPayMethod.BANK) {
+        bankTransfer = bankTransfer.sub(amount);
+      }
     }
 
     for (const order of voidedOrders) {

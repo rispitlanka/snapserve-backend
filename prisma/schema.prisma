@@ -768,6 +768,7 @@ model OrderRefund {
   order             Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
   registerAccountId String?
   registerAccount   RegisterAccount? @relation(fields: [registerAccountId], references: [id])
+  method            OrderPayMethod   @default(CASH)
   amount            Decimal          @db.Decimal(12, 2)
   createdAt         DateTime         @default(now())
 }

@@ -102,6 +102,7 @@ export class OrdersService {
   private orderInclude = {
     lines: { include: { addons: true } },
     payments: true,
+    refunds: true,
     extraCharges: true,
     placedBy: { select: { id: true, name: true } },
     receivedBy: { select: { id: true, name: true } },
@@ -1196,6 +1197,15 @@ export class OrdersService {
       activeRegisterAccountId = activeAccount?.id;
     }
 
+    const refundMethods = dto.refunds?.length
+      ? dto.refunds
+      : [{ method: OrderPayMethod.CASH, amount: this.decimalToNumber(totalRefund) }];
+
+    const providedRefundSum = refundMethods.reduce((sum, r) => sum + r.amount, 0);
+    if (Math.abs(providedRefundSum - this.decimalToNumber(totalRefund)) > 0.01) {
+      throw new BadRequestException('Refund methods total must equal the total refund amount.');
+    }
+
     const refundOps: Prisma.PrismaPromise<unknown>[] = [];
     for (const [orderLineId, qtyDelta] of lineQtyUpdates) {
       refundOps.push(
@@ -1209,15 +1219,22 @@ export class OrdersService {
       this.prisma.order.update({
         where: { id: orderId },
         data: { returnedAmount: { increment: totalRefund } },
-      }),
-      this.prisma.orderRefund.create({
-        data: {
-          orderId,
-          registerAccountId: activeRegisterAccountId,
-          amount: totalRefund,
-        },
-      }),
+      })
     );
+    for (const rm of refundMethods) {
+      if (rm.amount > 0) {
+        refundOps.push(
+          this.prisma.orderRefund.create({
+            data: {
+              orderId,
+              registerAccountId: activeRegisterAccountId,
+              method: rm.method,
+              amount: rm.amount,
+            },
+          }),
+        );
+      }
+    }
     refundOps.push(
       this.createAuditEventOp(
         orderId,
