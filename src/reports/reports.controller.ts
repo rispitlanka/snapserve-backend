@@ -10,6 +10,7 @@ import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.d
 import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
 import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { ProfitLossReportQueryDto } from './dto/profit-loss-report-query.dto';
+import { PurchaseReportQueryDto } from './dto/purchase-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { ReportsService } from './reports.service';
 
@@ -84,5 +85,18 @@ export class ReportsController {
     @Query() query: ProfitLossReportQueryDto,
   ) {
     return this.reportsService.getProfitAndLossReport(actor, query);
+  }
+
+  @ApiOperation({
+    summary: 'Get purchase report for a date range',
+    description:
+      'Returns purchased inventory items, quantities, rates, and total expenditure for the given date range (inclusive), optionally filtered by an inventory item.',
+  })
+  @Get('purchase')
+  getPurchaseReport(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: PurchaseReportQueryDto,
+  ) {
+    return this.reportsService.getPurchaseReport(actor, query);
   }
 }

@@ -19,6 +19,7 @@ import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.d
 import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
 import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { ProfitLossReportQueryDto } from './dto/profit-loss-report-query.dto';
+import { PurchaseReportQueryDto } from './dto/purchase-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 
 @Injectable()
@@ -448,6 +449,51 @@ export class ReportsService {
       totalPurchases: this.decimalToNumber(totalPurchases),
       totalExpenses: this.decimalToNumber(totalExpenses),
       netProfit: this.decimalToNumber(netProfit),
+    };
+  }
+
+  async getPurchaseReport(actor: AuthUser, query: PurchaseReportQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const dateRange = this.parseDateRange(query.startDate, query.endDate);
+
+    const whereClause: Prisma.PurchaseItemWhereInput = {
+      purchase: {
+        restaurantId,
+        receiveDate: dateRange,
+      },
+    };
+
+    if (query.itemId) {
+      whereClause.inventoryItemId = query.itemId;
+    }
+
+    const purchaseItems = await this.prisma.purchaseItem.findMany({
+      where: whereClause,
+      include: {
+        purchase: { select: { receiveDate: true } },
+      },
+      orderBy: { purchase: { receiveDate: 'asc' } },
+    });
+
+    let overallTotalAmount = new Prisma.Decimal(0);
+
+    const items = purchaseItems.map((item) => {
+      overallTotalAmount = overallTotalAmount.add(new Prisma.Decimal(item.total.toString()));
+      return {
+        itemName: item.itemName,
+        date: item.purchase.receiveDate,
+        unitPurchased: this.decimalToNumber(item.quantity),
+        purchaseRate: this.decimalToNumber(item.purchasePrice),
+        total: this.decimalToNumber(item.total),
+      };
+    });
+
+    return {
+      startDate: query.startDate,
+      endDate: query.endDate,
+      itemId: query.itemId,
+      overallTotalAmount: this.decimalToNumber(overallTotalAmount),
+      items,
     };
   }
 }
