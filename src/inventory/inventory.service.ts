@@ -332,6 +332,13 @@ export class InventoryService {
 
   private async getStockHistoryForItem(actor: AuthUser, itemId: string) {
     const restaurantId = this.requireRestaurant(actor);
+    const item = await this.prisma.inventoryItem.findFirst({
+      where: { id: itemId, restaurantId },
+      select: { currentStock: true },
+    });
+    
+    if (!item) return [];
+
     const rows = await this.prisma.inventoryMovement.findMany({
       where: {
         inventoryItemId: itemId,
@@ -343,7 +350,14 @@ export class InventoryService {
       ],
     });
 
-    let endingStock = new Prisma.Decimal(0);
+    const currentStock = new Prisma.Decimal(item.currentStock.toString());
+    const totalDelta = rows.reduce(
+      (sum, row) => sum.add(new Prisma.Decimal(row.quantityDelta.toString())),
+      new Prisma.Decimal(0)
+    );
+
+    let endingStock = currentStock.sub(totalDelta);
+
     return rows.map((row) => {
       const qty = new Prisma.Decimal(row.quantityDelta.toString());
       endingStock = endingStock.add(qty);
@@ -352,7 +366,7 @@ export class InventoryService {
         description: row.description,
         kind: row.kind,
         quantityDelta: row.quantityDelta,
-        endingStock,
+        endingStock: endingStock.toNumber(),
       };
     });
   }
