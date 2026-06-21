@@ -64,7 +64,7 @@ export class RegistersService {
     });
   }
 
-  async getAccountOrders(actor: AuthUser) {
+  async getAccountOrders(actor: AuthUser, pendingOnly = false) {
     if (!actor.registerId) {
       throw new ForbiddenException('No register selected.');
     }
@@ -78,7 +78,7 @@ export class RegistersService {
       throw new NotFoundException('No open account found for this register.');
     }
 
-    return this.ordersService.listByAccountId(account.id, restaurantId);
+    return this.ordersService.listByAccountId(account.id, restaurantId, pendingOnly);
   }
 
   async closeAccount(actor: AuthUser, dto: CloseAccountDto) {

@@ -1104,9 +1104,14 @@ export class OrdersService {
     };
   }
 
-  async listByAccountId(registerAccountId: string, restaurantId: string) {
+  async listByAccountId(registerAccountId: string, restaurantId: string, pendingOnly = false) {
+    const whereClause: Prisma.OrderWhereInput = { registerAccountId, restaurantId };
+    if (pendingOnly) {
+      whereClause.paymentStatus = OrderPaymentStatus.PENDING;
+      whereClause.status = { not: OrderStatus.VOIDED };
+    }
     const sales = await this.prisma.order.findMany({
-      where: { registerAccountId, restaurantId },
+      where: whereClause,
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });

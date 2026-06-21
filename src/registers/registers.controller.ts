@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -58,8 +59,11 @@ export class RegistersController {
   @ApiOperation({ summary: 'List all orders under the current open register account' })
   @Get('current-account/orders')
   @Roles(Role.CASHIER)
-  getAccountOrders(@CurrentUser() actor: AuthUser) {
-    return this.registersService.getAccountOrders(actor);
+  getAccountOrders(
+    @CurrentUser() actor: AuthUser,
+    @Query('pending') pending?: string,
+  ) {
+    return this.registersService.getAccountOrders(actor, pending === 'true');
   }
 
   @ApiOperation({ summary: 'Log a cash movement (in/out) for the current register account' })
