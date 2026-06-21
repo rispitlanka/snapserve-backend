@@ -1111,9 +1111,21 @@ export class OrdersService {
         (sum, e) => sum.add(new Prisma.Decimal(e.amount.toString())),
         new Prisma.Decimal(0),
       );
-      const discount = new Prisma.Decimal(
-        s.billDiscountValue ? s.billDiscountValue.toString() : 0,
+      const lineDiscounts = s.lines.reduce(
+        (sum, line) => sum.add(new Prisma.Decimal(line.discount.toString())),
+        new Prisma.Decimal(0)
       );
+
+      let billDiscountAmount = new Prisma.Decimal(0);
+      if (s.billDiscountType === 'PERCENTAGE' && s.billDiscountValue) {
+        billDiscountAmount = new Prisma.Decimal(s.billTotal.toString())
+          .mul(new Prisma.Decimal(s.billDiscountValue.toString()))
+          .div(100);
+      } else if (s.billDiscountType === 'AMOUNT' && s.billDiscountValue) {
+        billDiscountAmount = new Prisma.Decimal(s.billDiscountValue.toString());
+      }
+
+      const discount = lineDiscounts.add(billDiscountAmount);
       return {
         id: s.id,
         invoiceId: s.invoiceId,

@@ -100,9 +100,21 @@ export class ReportsService {
         (sum, e) => sum.add(new Prisma.Decimal(e.amount.toString())),
         new Prisma.Decimal(0),
       );
-      const discount = new Prisma.Decimal(
-        s.billDiscountValue ? s.billDiscountValue.toString() : 0,
+      const lineDiscounts = s.lines.reduce(
+        (sum, line) => sum.add(new Prisma.Decimal(line.discount.toString())),
+        new Prisma.Decimal(0)
       );
+
+      let billDiscountAmount = new Prisma.Decimal(0);
+      if (s.billDiscountType === 'PERCENTAGE' && s.billDiscountValue) {
+        billDiscountAmount = new Prisma.Decimal(s.billTotal.toString())
+          .mul(new Prisma.Decimal(s.billDiscountValue.toString()))
+          .div(100);
+      } else if (s.billDiscountType === 'AMOUNT' && s.billDiscountValue) {
+        billDiscountAmount = new Prisma.Decimal(s.billDiscountValue.toString());
+      }
+
+      const discount = lineDiscounts.add(billDiscountAmount);
 
       totalSales = totalSales.add(new Prisma.Decimal(s.totalAmount.toString()));
       totalRefunds = totalRefunds.add(new Prisma.Decimal(s.returnedAmount.toString()));
@@ -199,9 +211,21 @@ export class ReportsService {
         (sum, e) => sum.add(new Prisma.Decimal(e.amount.toString())),
         new Prisma.Decimal(0),
       );
-      const discount = new Prisma.Decimal(
-        o.billDiscountValue ? o.billDiscountValue.toString() : 0,
+      const lineDiscounts = o.lines.reduce(
+        (sum, line) => sum.add(new Prisma.Decimal(line.discount.toString())),
+        new Prisma.Decimal(0)
       );
+
+      let billDiscountAmount = new Prisma.Decimal(0);
+      if (o.billDiscountType === 'PERCENTAGE' && o.billDiscountValue) {
+        billDiscountAmount = new Prisma.Decimal(o.billTotal.toString())
+          .mul(new Prisma.Decimal(o.billDiscountValue.toString()))
+          .div(100);
+      } else if (o.billDiscountType === 'AMOUNT' && o.billDiscountValue) {
+        billDiscountAmount = new Prisma.Decimal(o.billDiscountValue.toString());
+      }
+
+      const discount = lineDiscounts.add(billDiscountAmount);
 
       totalSales = totalSales.add(new Prisma.Decimal(o.totalAmount.toString()));
       totalRefunds = totalRefunds.add(new Prisma.Decimal(o.returnedAmount.toString()));
