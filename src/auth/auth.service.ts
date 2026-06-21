@@ -171,15 +171,18 @@ export class AuthService {
     const txResult = await this.prisma.$transaction(async (tx) => {
       // Interactive tx param is typed with Omit<>; cast restores full client surface for TS/IDE.
       const db = tx as unknown as PrismaClient;
-      await this.releaseCashierRegister(actor.sub, restaurantId, db);
-
       const register = await db.register.findFirst({
         where: { id: registerId, restaurantId, isActive: true },
-        select: { id: true },
+        select: { id: true, occupiedBySessionId: true },
       });
       if (!register) {
         throw new BadRequestException('Register is not available.');
       }
+      if (register.occupiedBySessionId) {
+        throw new ConflictException('Register is already occupied. Please log out from the other device first.');
+      }
+
+      await this.releaseCashierRegister(actor.sub, restaurantId, db);
 
       const openAccount = await db.registerAccount.findFirst({
         where: { registerId, restaurantId, closedAt: null },
