@@ -155,8 +155,8 @@ export class RestaurantsController {
     return this.restaurantsService.list();
   }
 
-  @ApiOperation({ summary: 'Get current restaurant details (restaurant admin only)' })
-  @Roles(Role.RESTAURANT_ADMIN)
+  @ApiOperation({ summary: 'Get current restaurant details (restaurant admin and cashier)' })
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
   @Get('me')
   getMe(@CurrentUser() actor: AuthUser) {
     return this.restaurantsService.getMe(actor);
@@ -193,9 +193,9 @@ export class RestaurantsController {
   }
 
   @ApiOperation({
-    summary: 'Get print settings for the current restaurant by type (restaurant admin only)',
+    summary: 'Get print settings for the current restaurant by type (restaurant admin and cashier)',
   })
-  @Roles(Role.RESTAURANT_ADMIN)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
   @Get('me/print-settings/:type')
   getPrintSettings(
     @CurrentUser() actor: AuthUser,
