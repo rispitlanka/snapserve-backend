@@ -359,7 +359,7 @@ export class ReportsService {
 
     const item = await this.prisma.inventoryItem.findFirst({
       where: { id: query.itemId, restaurantId },
-      select: { id: true, name: true, unit: true },
+      select: { id: true, name: true, unit: true, sku: true },
     });
     if (!item) {
       throw new NotFoundException('Inventory item not found.');
@@ -399,6 +399,7 @@ export class ReportsService {
     return {
       itemId: item.id,
       itemName: item.name,
+      itemSku: item.sku,
       unit: item.unit,
       startDate: query.startDate,
       endDate: query.endDate,
