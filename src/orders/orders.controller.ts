@@ -44,6 +44,20 @@ export class OrdersController {
     return this.ordersService.create(actor, dto);
   }
 
+  @ApiOperation({
+    summary:
+      'Update an existing draft order. Replaces lines, restores old inventory, and deducts new inventory.',
+  })
+  @Roles(Role.CASHIER)
+  @Patch(':id')
+  update(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: CreateOrderDto,
+  ) {
+    return this.ordersService.updateOrder(actor, id, dto);
+  }
+
   @ApiOperation({ summary: 'List orders for this restaurant' })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
   @Get()
