@@ -106,7 +106,12 @@ export class ReportsService {
       totalSales = totalSales.add(new Prisma.Decimal(s.totalAmount.toString()));
       totalRefunds = totalRefunds.add(new Prisma.Decimal(s.returnedAmount.toString()));
       if (s.paymentStatus === OrderPaymentStatus.CREDIT) {
-        creditSales = creditSales.add(new Prisma.Decimal(s.totalAmount.toString()));
+        const paidAmount = s.payments.reduce(
+          (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
+          new Prisma.Decimal(0)
+        );
+        const unpaid = new Prisma.Decimal(s.totalAmount.toString()).sub(paidAmount);
+        creditSales = creditSales.add(unpaid);
       }
 
       return {
@@ -198,7 +203,12 @@ export class ReportsService {
       totalSales = totalSales.add(new Prisma.Decimal(o.totalAmount.toString()));
       totalRefunds = totalRefunds.add(new Prisma.Decimal(o.returnedAmount.toString()));
       if (o.paymentStatus === OrderPaymentStatus.CREDIT) {
-        creditSales = creditSales.add(new Prisma.Decimal(o.totalAmount.toString()));
+        const paidAmount = o.payments.reduce(
+          (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
+          new Prisma.Decimal(0)
+        );
+        const unpaid = new Prisma.Decimal(o.totalAmount.toString()).sub(paidAmount);
+        creditSales = creditSales.add(unpaid);
       }
 
       for (const p of o.payments) {
