@@ -74,7 +74,8 @@ export class ReportsService {
         restaurantId,
         registerId: query.registerId,
         orderType: OrderType.SALE,
-        status: OrderStatus.CLOSED,
+        status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+        paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
         invoiceDate: dateRange,
       },
       include: {
@@ -169,6 +170,8 @@ export class ReportsService {
       where: {
         restaurantId,
         customerId: query.customerId,
+        status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+        paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
         invoiceDate: dateRange,
       },
       include: {
@@ -294,7 +297,8 @@ export class ReportsService {
             order: {
               restaurantId,
               orderType: OrderType.SALE,
-              status: OrderStatus.CLOSED,
+              status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+              paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
               invoiceDate: dateRange,
             },
           },
@@ -411,7 +415,8 @@ export class ReportsService {
         where: {
           restaurantId,
           orderType: OrderType.SALE,
-          status: OrderStatus.CLOSED,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+          paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
           invoiceDate: dateRange,
         },
         _sum: { totalAmount: true, returnedAmount: true },
