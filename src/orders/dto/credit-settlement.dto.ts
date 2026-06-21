@@ -1,6 +1,6 @@
 import { OrderPayMethod } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsNumber, Min } from 'class-validator';
+import { IsEnum, IsNumber, Min, IsArray, ValidateNested, IsString, IsNotEmpty } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreditSettlementDto {
@@ -15,4 +15,29 @@ export class CreditSettlementDto {
   @ApiProperty({ enum: OrderPayMethod })
   @IsEnum(OrderPayMethod)
   method!: OrderPayMethod;
+}
+
+export class CreditSettlementItemDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  orderId!: string;
+
+  @ApiProperty({ description: 'Amount to settle for this specific order' })
+  @IsNumber()
+  @Min(0.01)
+  @Type(() => Number)
+  amount!: number;
+}
+
+export class BulkCreditSettlementDto {
+  @ApiProperty({ enum: OrderPayMethod })
+  @IsEnum(OrderPayMethod)
+  method!: OrderPayMethod;
+
+  @ApiProperty({ type: [CreditSettlementItemDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreditSettlementItemDto)
+  settlements!: CreditSettlementItemDto[];
 }

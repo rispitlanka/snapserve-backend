@@ -21,7 +21,7 @@ import { getPublicErrorMessage } from '../common/utils/prisma-error-mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { CloseOrderDto } from './dto/close-order.dto';
-import { CreditSettlementDto } from './dto/credit-settlement.dto';
+import { CreditSettlementDto, BulkCreditSettlementDto } from './dto/credit-settlement.dto';
 import { MarkKotPrintedDto } from './dto/kot.dto';
 import { MergeOrdersDto } from './dto/merge-orders.dto';
 import { MoveTableDto } from './dto/move-table.dto';
@@ -1542,6 +1542,120 @@ export class OrdersService {
       where: { id: orderId, restaurantId },
       include: this.orderInclude,
     });
+  }
+
+  /**
+   * Record partial or full settlement against multiple credit invoices simultaneously.
+   */
+  async bulkSettleCredit(actor: AuthUser, dto: BulkCreditSettlementDto) {
+    const restaurantId = this.requireRestaurant(actor);
+
+    const orderIds = dto.settlements.map((s) => s.orderId);
+    const orders = await this.prisma.order.findMany({
+      where: { id: { in: orderIds }, restaurantId },
+      include: { payments: true, customer: true },
+    });
+    
+    const orderMap = new Map(orders.map((o) => [o.id, o]));
+    const settleOps: Prisma.PrismaPromise<unknown>[] = [];
+
+    let activeRegisterAccountId: string | undefined;
+    if (actor.registerId) {
+      const activeAccount = await this.prisma.registerAccount.findFirst({
+        where: { registerId: actor.registerId, closedAt: null },
+      });
+      activeRegisterAccountId = activeAccount?.id;
+    }
+
+    for (const item of dto.settlements) {
+      const order = orderMap.get(item.orderId);
+      if (!order) {
+        throw new NotFoundException(`Order not found: ${item.orderId}`);
+      }
+      if (order.status === OrderStatus.VOIDED) {
+        throw new BadRequestException(`Cannot settle a voided order: ${item.orderId}`);
+      }
+      if (order.orderType !== OrderType.SALE) {
+        throw new BadRequestException(`Only sale orders can be credit-settled: ${item.orderId}`);
+      }
+      if (!order.customerId) {
+        throw new BadRequestException(`Order has no linked customer: ${item.orderId}`);
+      }
+
+      const outstanding = this.orderCreditOutstanding(order);
+      if (outstanding.lte(0)) {
+        throw new BadRequestException(`Invoice has no outstanding credit balance: ${item.orderId}`);
+      }
+
+      const payAmount = new Prisma.Decimal(item.amount.toFixed(2));
+      if (payAmount.lte(0)) {
+        throw new BadRequestException(`Amount must be greater than zero for order: ${item.orderId}`);
+      }
+      if (payAmount.gt(outstanding)) {
+        throw new BadRequestException(`Amount exceeds outstanding balance for order: ${item.orderId}`);
+      }
+
+      const newOutstanding = outstanding.sub(payAmount);
+      const newPaymentStatus = newOutstanding.lte(0)
+        ? OrderPaymentStatus.PAID
+        : OrderPaymentStatus.CREDIT;
+
+      settleOps.push(
+        this.prisma.orderPayment.create({
+          data: {
+            orderId: item.orderId,
+            method: dto.method,
+            amount: payAmount,
+            registerAccountId: activeRegisterAccountId,
+          },
+        })
+      );
+      settleOps.push(
+        this.prisma.order.update({
+          where: { id: item.orderId },
+          data: {
+            paymentStatus: newPaymentStatus,
+            status:
+              order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID
+                ? OrderStatus.CLOSED
+                : undefined,
+            closedAt:
+              order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID
+                ? new Date()
+                : undefined,
+            closedByUserId:
+              order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID
+                ? actor.sub
+                : undefined,
+          },
+        })
+      );
+      settleOps.push(
+        this.createAuditEventOp(
+          item.orderId,
+          restaurantId,
+          actor.sub,
+          OrderAuditEventType.CREDIT_SETTLED,
+          undefined,
+          { amount: Number(payAmount.toFixed(2)) }
+        )
+      );
+
+      if (order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID && order.tableId) {
+        settleOps.push(this.releaseTableForOrderOp(order.tableId, item.orderId));
+        settleOps.push(
+          this.createAuditEventOp(
+            item.orderId,
+            restaurantId,
+            actor.sub,
+            OrderAuditEventType.CLOSED,
+            'Closed automatically after full settlement'
+          )
+        );
+      }
+    }
+
+    await this.prisma.$transaction(settleOps);
   }
 
   /**

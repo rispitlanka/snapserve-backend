@@ -17,7 +17,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { CloseOrderDto } from './dto/close-order.dto';
-import { CreditSettlementDto } from './dto/credit-settlement.dto';
+import { CreditSettlementDto, BulkCreditSettlementDto } from './dto/credit-settlement.dto';
 import { MarkKotPrintedDto } from './dto/kot.dto';
 import { MarkWasteDto } from './dto/mark-waste.dto';
 import { MergeOrdersDto } from './dto/merge-orders.dto';
@@ -140,6 +140,18 @@ export class OrdersController {
     @Body() dto: CreditSettlementDto,
   ) {
     return this.ordersService.settleCredit(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Settle credit for multiple invoices concurrently for a single customer.',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Post('bulk-credit-settlement')
+  bulkSettleCredit(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: BulkCreditSettlementDto,
+  ) {
+    return this.ordersService.bulkSettleCredit(actor, dto);
   }
 
   @ApiOperation({
