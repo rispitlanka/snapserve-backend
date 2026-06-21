@@ -700,11 +700,8 @@ export class OrdersService {
     if (oldOrder.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot update a voided order.');
     }
-    if (oldOrder.status === OrderStatus.CLOSED) {
-      throw new BadRequestException('Cannot update a closed order.');
-    }
-    if (oldOrder.paymentStatus === OrderPaymentStatus.PAID) {
-      throw new BadRequestException('Cannot update an already paid order.');
+    if (oldOrder.paymentStatus !== OrderPaymentStatus.PENDING) {
+      throw new BadRequestException('Only pending draft orders can be updated.');
     }
 
     if (!actor.registerId) {
