@@ -59,6 +59,13 @@ export class RegistersService {
             cashier: { select: { id: true, name: true } },
           },
         },
+        accounts: {
+          where: { closedAt: null },
+          select: {
+            openedByUserId: true,
+            openedBy: { select: { name: true } },
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
