@@ -35,7 +35,10 @@ export class AssetManagementService {
         data: { restaurantId, name: dto.name.trim() },
       });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
         throw new ConflictException('Category name already exists.');
       }
       throw err;
@@ -52,13 +55,20 @@ export class AssetManagementService {
 
   async deleteCategory(actor: AuthUser, id: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const exists = await this.prisma.assetCategory.findFirst({ where: { id, restaurantId } });
+    const exists = await this.prisma.assetCategory.findFirst({
+      where: { id, restaurantId },
+    });
     if (!exists) throw new NotFoundException('Category not found.');
     try {
       await this.prisma.assetCategory.delete({ where: { id } });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
-        throw new BadRequestException('Category is in use by one or more items.');
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2003'
+      ) {
+        throw new BadRequestException(
+          'Category is in use by one or more items.',
+        );
       }
       throw err;
     }
@@ -74,7 +84,10 @@ export class AssetManagementService {
         data: { restaurantId, name: dto.name.trim() },
       });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
         throw new ConflictException('Location name already exists.');
       }
       throw err;
@@ -91,13 +104,20 @@ export class AssetManagementService {
 
   async deleteLocation(actor: AuthUser, id: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const exists = await this.prisma.assetLocation.findFirst({ where: { id, restaurantId } });
+    const exists = await this.prisma.assetLocation.findFirst({
+      where: { id, restaurantId },
+    });
     if (!exists) throw new NotFoundException('Location not found.');
     try {
       await this.prisma.assetLocation.delete({ where: { id } });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
-        throw new BadRequestException('Location is in use by one or more items.');
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2003'
+      ) {
+        throw new BadRequestException(
+          'Location is in use by one or more items.',
+        );
       }
       throw err;
     }
@@ -110,8 +130,12 @@ export class AssetManagementService {
     const restaurantId = this.requireRestaurant(actor);
 
     const [category, location] = await Promise.all([
-      this.prisma.assetCategory.findFirst({ where: { id: dto.categoryId, restaurantId } }),
-      this.prisma.assetLocation.findFirst({ where: { id: dto.locationId, restaurantId } }),
+      this.prisma.assetCategory.findFirst({
+        where: { id: dto.categoryId, restaurantId },
+      }),
+      this.prisma.assetLocation.findFirst({
+        where: { id: dto.locationId, restaurantId },
+      }),
     ]);
     if (!category) throw new BadRequestException('Category not found.');
     if (!location) throw new BadRequestException('Location not found.');
@@ -130,15 +154,24 @@ export class AssetManagementService {
         include: { category: true, location: true },
       });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
         const target = (err.meta?.target as string[] | undefined) ?? [];
         if (target.includes('sku')) {
-          throw new ConflictException('An asset item with this SKU already exists.');
+          throw new ConflictException(
+            'An asset item with this SKU already exists.',
+          );
         }
         if (target.includes('name')) {
-          throw new ConflictException('An asset item with this name already exists.');
+          throw new ConflictException(
+            'An asset item with this name already exists.',
+          );
         }
-        throw new ConflictException('An item with this ID or name already exists.');
+        throw new ConflictException(
+          'An item with this ID or name already exists.',
+        );
       }
       throw err;
     }
@@ -169,15 +202,21 @@ export class AssetManagementService {
 
   async updateItem(actor: AuthUser, id: string, dto: UpdateAssetItemDto) {
     const restaurantId = this.requireRestaurant(actor);
-    const exists = await this.prisma.assetItem.findFirst({ where: { id, restaurantId } });
+    const exists = await this.prisma.assetItem.findFirst({
+      where: { id, restaurantId },
+    });
     if (!exists) throw new NotFoundException('Asset item not found.');
 
     if (dto.categoryId) {
-      const cat = await this.prisma.assetCategory.findFirst({ where: { id: dto.categoryId, restaurantId } });
+      const cat = await this.prisma.assetCategory.findFirst({
+        where: { id: dto.categoryId, restaurantId },
+      });
       if (!cat) throw new BadRequestException('Category not found.');
     }
     if (dto.locationId) {
-      const loc = await this.prisma.assetLocation.findFirst({ where: { id: dto.locationId, restaurantId } });
+      const loc = await this.prisma.assetLocation.findFirst({
+        where: { id: dto.locationId, restaurantId },
+      });
       if (!loc) throw new BadRequestException('Location not found.');
     }
 
@@ -192,7 +231,10 @@ export class AssetManagementService {
         include: { category: true, location: true },
       });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
         throw new ConflictException('Item name already exists.');
       }
       throw err;
@@ -201,7 +243,9 @@ export class AssetManagementService {
 
   async deleteItem(actor: AuthUser, id: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const exists = await this.prisma.assetItem.findFirst({ where: { id, restaurantId } });
+    const exists = await this.prisma.assetItem.findFirst({
+      where: { id, restaurantId },
+    });
     if (!exists) throw new NotFoundException('Asset item not found.');
     await this.prisma.assetItem.delete({ where: { id } });
     return { success: true };
@@ -209,7 +253,11 @@ export class AssetManagementService {
 
   // ── Transactions ──────────────────────────────────────────────────────────
 
-  async createTransaction(actor: AuthUser, itemId: string, dto: CreateAssetTransactionDto) {
+  async createTransaction(
+    actor: AuthUser,
+    itemId: string,
+    dto: CreateAssetTransactionDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     const item = await this.prisma.assetItem.findFirst({
       where: { id: itemId, restaurantId },
@@ -260,7 +308,11 @@ export class AssetManagementService {
     });
   }
 
-  async updateTransaction(actor: AuthUser, transactionId: string, dto: UpdateAssetTransactionDto) {
+  async updateTransaction(
+    actor: AuthUser,
+    transactionId: string,
+    dto: UpdateAssetTransactionDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     const txn = await this.prisma.assetTransaction.findFirst({
       where: { id: transactionId, restaurantId },
@@ -274,7 +326,10 @@ export class AssetManagementService {
     if (!item) throw new NotFoundException('Asset item not found.');
 
     // Reverse old effect, apply new effect, check result won't go negative.
-    const oldDelta = txn.type === AssetTransactionType.ADD ? txn.quantityChanged : -txn.quantityChanged;
+    const oldDelta =
+      txn.type === AssetTransactionType.ADD
+        ? txn.quantityChanged
+        : -txn.quantityChanged;
     const newType = dto.type ?? txn.type;
     const newQty = dto.quantityChanged ?? txn.quantityChanged;
     const newDelta = newType === AssetTransactionType.ADD ? newQty : -newQty;
@@ -327,7 +382,10 @@ export class AssetManagementService {
     if (!item) throw new NotFoundException('Asset item not found.');
 
     // Reverse the transaction's effect on stock.
-    const reversal = txn.type === AssetTransactionType.ADD ? -txn.quantityChanged : txn.quantityChanged;
+    const reversal =
+      txn.type === AssetTransactionType.ADD
+        ? -txn.quantityChanged
+        : txn.quantityChanged;
     const projected = item.currentQuantity + reversal;
     if (projected < 0) {
       throw new BadRequestException(

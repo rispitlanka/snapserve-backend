@@ -100,7 +100,12 @@ export class MenuController {
     @Param('variantId') variantId: string,
     @Body() dto: AddIngredientDto,
   ) {
-    return this.menuService.addIngredientToMenuItemVariant(actor, id, variantId, dto);
+    return this.menuService.addIngredientToMenuItemVariant(
+      actor,
+      id,
+      variantId,
+      dto,
+    );
   }
 
   @ApiOperation({

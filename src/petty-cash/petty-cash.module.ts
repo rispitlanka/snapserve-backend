@@ -9,4 +9,3 @@ import { PettyCashService } from './petty-cash.service';
   providers: [PettyCashService],
 })
 export class PettyCashModule {}
-

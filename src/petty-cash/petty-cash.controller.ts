@@ -9,7 +9,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -48,7 +53,10 @@ export class PettyCashController {
       'Returns whether opening balance exists, the opening amount, and the running balance across all sessions.',
   })
   @Get('registers/:registerId/summary')
-  getSummary(@CurrentUser() actor: AuthUser, @Param('registerId') registerId: string) {
+  getSummary(
+    @CurrentUser() actor: AuthUser,
+    @Param('registerId') registerId: string,
+  ) {
     return this.pettyCashService.getSummary(actor, registerId);
   }
 
@@ -80,7 +88,11 @@ export class PettyCashController {
     @Param('registerId') registerId: string,
     @Query('scope') scope?: 'current' | 'all',
   ) {
-    return this.pettyCashService.listEntries(actor, registerId, scope ?? 'current');
+    return this.pettyCashService.listEntries(
+      actor,
+      registerId,
+      scope ?? 'current',
+    );
   }
 
   @ApiOperation({ summary: 'Update a petty cash entry' })
@@ -99,4 +111,3 @@ export class PettyCashController {
     return this.pettyCashService.deleteEntry(actor, id);
   }
 }
-

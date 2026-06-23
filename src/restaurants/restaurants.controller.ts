@@ -141,7 +141,8 @@ export class RestaurantsController {
     @Body('data') dataJson: string,
     @UploadedFile() logo?: Express.Multer.File,
   ) {
-    const dto: CreateRestaurantDto = parseCreateRestaurantFromDataField(dataJson);
+    const dto: CreateRestaurantDto =
+      parseCreateRestaurantFromDataField(dataJson);
     if (logo) {
       dto.logoUrl = await this.cloudinaryService.uploadRestaurantLogo(logo);
     }
@@ -155,7 +156,9 @@ export class RestaurantsController {
     return this.restaurantsService.list();
   }
 
-  @ApiOperation({ summary: 'Get current restaurant details (restaurant admin and cashier)' })
+  @ApiOperation({
+    summary: 'Get current restaurant details (restaurant admin and cashier)',
+  })
   @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
   @Get('me')
   getMe(@CurrentUser() actor: AuthUser) {
@@ -193,7 +196,8 @@ export class RestaurantsController {
   }
 
   @ApiOperation({
-    summary: 'Get print settings for the current restaurant by type (restaurant admin and cashier)',
+    summary:
+      'Get print settings for the current restaurant by type (restaurant admin and cashier)',
   })
   @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
   @Get('me/print-settings/:type')
@@ -211,7 +215,8 @@ export class RestaurantsController {
   }
 
   @ApiOperation({
-    summary: 'Save print settings for the current restaurant by type (restaurant admin only)',
+    summary:
+      'Save print settings for the current restaurant by type (restaurant admin only)',
   })
   @Roles(Role.RESTAURANT_ADMIN)
   @Put('me/print-settings/:type')
@@ -293,10 +298,7 @@ export class RestaurantsController {
   })
   @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
   @Get('me/templates/:type')
-  getTemplate(
-    @CurrentUser() actor: AuthUser,
-    @Param('type') typeRaw: string,
-  ) {
+  getTemplate(@CurrentUser() actor: AuthUser, @Param('type') typeRaw: string) {
     const type = typeRaw?.toUpperCase() as PrintTemplateType;
     if (!Object.values(PrintTemplateType).includes(type)) {
       throw new BadRequestException(

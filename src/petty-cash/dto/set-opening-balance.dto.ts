@@ -13,4 +13,3 @@ export class SetOpeningBalanceDto {
   @Type(() => Number)
   amount!: number;
 }
-

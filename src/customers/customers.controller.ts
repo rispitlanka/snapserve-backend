@@ -57,7 +57,8 @@ export class CustomersController {
   }
 
   @ApiOperation({
-    summary: 'Get loyalty points and recent loyalty transactions for a customer',
+    summary:
+      'Get loyalty points and recent loyalty transactions for a customer',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
   @Get(':customerId/loyalty-points')

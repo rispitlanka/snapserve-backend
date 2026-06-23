@@ -37,18 +37,20 @@ export class CreateMenuItemAddonPriceDto {
 
 export class CreateMenuItemDto {
   @ApiPropertyOptional({
-    description: 'Unique id for this menu item (provided by client or auto-generated)',
+    description:
+      'Unique id for this menu item (provided by client or auto-generated)',
     example: 'menu-chicken-biryani',
   })
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(1)
   id?: string;
 
-  @ApiProperty({ description: 'SKU or custom menu item code', example: 'SKU-MENU-001' })
+  @ApiProperty({
+    description: 'SKU or custom menu item code',
+    example: 'SKU-MENU-001',
+  })
   @IsString()
   sku!: string;
 

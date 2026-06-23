@@ -21,7 +21,10 @@ import { getPublicErrorMessage } from '../common/utils/prisma-error-mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { CloseOrderDto } from './dto/close-order.dto';
-import { CreditSettlementDto, BulkCreditSettlementDto } from './dto/credit-settlement.dto';
+import {
+  CreditSettlementDto,
+  BulkCreditSettlementDto,
+} from './dto/credit-settlement.dto';
 import { MarkKotPrintedDto } from './dto/kot.dto';
 import { MergeOrdersDto } from './dto/merge-orders.dto';
 import { MoveTableDto } from './dto/move-table.dto';
@@ -93,9 +96,7 @@ export class OrdersService {
       select: { id: true, role: true },
     });
     if (!waiter || waiter.role !== Role.WAITER) {
-      throw new BadRequestException(
-        'Waiter is not valid for this restaurant.',
-      );
+      throw new BadRequestException('Waiter is not valid for this restaurant.');
     }
   }
 
@@ -281,7 +282,9 @@ export class OrdersService {
           select: { id: true, isActive: true },
         });
         if (!table || !table.isActive) {
-          throw new BadRequestException('Table is not valid for this restaurant.');
+          throw new BadRequestException(
+            'Table is not valid for this restaurant.',
+          );
         }
 
         const openTableBill = await this.prisma.order.findFirst({
@@ -347,9 +350,10 @@ export class OrdersService {
       );
     }
 
-    let customerForLoyalty:
-      | { id: string; loyaltyPoints: Prisma.Decimal }
-      | null = null;
+    let customerForLoyalty: {
+      id: string;
+      loyaltyPoints: Prisma.Decimal;
+    } | null = null;
     if (dto.customer) {
       const cust = await this.prisma.customer.findFirst({
         where: {
@@ -380,7 +384,9 @@ export class OrdersService {
       throw new NotFoundException('Restaurant not found.');
     }
 
-    const pointsUsed = new Prisma.Decimal((dto.loyaltyPointsUsed ?? 0).toFixed(2));
+    const pointsUsed = new Prisma.Decimal(
+      (dto.loyaltyPointsUsed ?? 0).toFixed(2),
+    );
     if (pointsUsed.gt(0) && !customerForLoyalty) {
       throw new BadRequestException(
         'A linked customer is required to redeem loyalty points.',
@@ -392,7 +398,9 @@ export class OrdersService {
       );
     }
     if (pointsUsed.gt(0) && customerForLoyalty) {
-      const current = new Prisma.Decimal(customerForLoyalty.loyaltyPoints.toString());
+      const current = new Prisma.Decimal(
+        customerForLoyalty.loyaltyPoints.toString(),
+      );
       if (pointsUsed.gt(current)) {
         throw new BadRequestException(
           `Loyalty points exceed available balance (${this.decimalToNumber(current)}).`,
@@ -594,7 +602,10 @@ export class OrdersService {
     const stockOps: Prisma.PrismaPromise<unknown>[] = [];
     if (shouldOpenBill && tableId) {
       stockOps.push(
-        this.lockTableForOrderOp(tableId, order.id) as unknown as Prisma.PrismaPromise<unknown>,
+        this.lockTableForOrderOp(
+          tableId,
+          order.id,
+        ) as unknown as Prisma.PrismaPromise<unknown>,
       );
     }
     for (const [inventoryItemId, need] of consumption) {
@@ -716,7 +727,9 @@ export class OrdersService {
       throw new BadRequestException('Cannot update a voided order.');
     }
     if (oldOrder.paymentStatus !== OrderPaymentStatus.PENDING) {
-      throw new BadRequestException('Only pending draft orders can be updated.');
+      throw new BadRequestException(
+        'Only pending draft orders can be updated.',
+      );
     }
 
     if (!actor.registerId) {
@@ -738,7 +751,10 @@ export class OrdersService {
     let deliveryCustomerName = dto.customerName;
     let deliveryCustomerMobile = dto.customerMobile;
     let deliveryAddress = dto.deliveryAddress;
-    let customerForLoyalty: { id: string; loyaltyPoints: Prisma.Decimal } | null = null;
+    let customerForLoyalty: {
+      id: string;
+      loyaltyPoints: Prisma.Decimal;
+    } | null = null;
 
     if (dto.customer) {
       deliveryCustomerName = dto.customer.name;
@@ -748,7 +764,9 @@ export class OrdersService {
         select: { id: true, loyaltyPoints: true },
       });
       if (!customerForLoyalty) {
-        throw new BadRequestException('Customer provided for loyalty was not found.');
+        throw new BadRequestException(
+          'Customer provided for loyalty was not found.',
+        );
       }
     }
 
@@ -787,7 +805,9 @@ export class OrdersService {
       const returned = new Prisma.Decimal(line.returnedAmount ?? 0);
       const effective = qty.sub(returned);
       if (effective.lt(0)) {
-        throw new BadRequestException('Returned amount cannot exceed quantity.');
+        throw new BadRequestException(
+          'Returned amount cannot exceed quantity.',
+        );
       }
 
       for (const ing of menuItem.ingredients) {
@@ -801,9 +821,14 @@ export class OrdersService {
           include: { ingredients: true },
         });
         if (!mia) {
-          throw new BadRequestException(`Addon ${ad.addonId} is not configured.`);
+          throw new BadRequestException(
+            `Addon ${ad.addonId} is not configured.`,
+          );
         }
-        const addonPortions = ad.quantity !== undefined ? new Prisma.Decimal(ad.quantity) : effective;
+        const addonPortions =
+          ad.quantity !== undefined
+            ? new Prisma.Decimal(ad.quantity)
+            : effective;
         for (const ing of mia.ingredients) {
           const per = new Prisma.Decimal(ing.quantity.toString());
           addConsume(ing.inventoryItemId, per.mul(addonPortions));
@@ -825,15 +850,21 @@ export class OrdersService {
     for (const [inventoryItemId, need] of consumption) {
       const inv = invById.get(inventoryItemId);
       if (!inv) {
-        throw new BadRequestException(`Inventory item missing for consumption: ${inventoryItemId}`);
+        throw new BadRequestException(
+          `Inventory item missing for consumption: ${inventoryItemId}`,
+        );
       }
       const after = new Prisma.Decimal(inv.currentStock.toString()).sub(need);
       if (after.lt(0)) {
-        warnings.push(`Stock negative for "${inv.name}": after order ${after.toFixed(4)}.`);
+        warnings.push(
+          `Stock negative for "${inv.name}": after order ${after.toFixed(4)}.`,
+        );
       }
     }
 
-    const shouldOpenBill = dto.saleType === MenuType.DINEIN && dto.paymentStatus !== OrderPaymentStatus.PAID;
+    const shouldOpenBill =
+      dto.saleType === MenuType.DINEIN &&
+      dto.paymentStatus !== OrderPaymentStatus.PAID;
 
     const kotPrintMap = new Map<string, Date>();
     for (const l of oldOrder.lines) {
@@ -856,11 +887,13 @@ export class OrdersService {
     ops.push(
       this.prisma.inventoryMovement.deleteMany({
         where: { orderId: orderId, kind: InventoryMovementKind.ORDER_USE },
-      })
+      }),
     );
 
     const oldUsed = new Prisma.Decimal(oldOrder.loyaltyPointsUsed.toString());
-    const oldEarned = new Prisma.Decimal(oldOrder.loyaltyPointsEarned.toString());
+    const oldEarned = new Prisma.Decimal(
+      oldOrder.loyaltyPointsEarned.toString(),
+    );
     if (oldOrder.customerId && (oldUsed.gt(0) || oldEarned.gt(0))) {
       const net = oldUsed.sub(oldEarned);
       if (net.gt(0)) {
@@ -881,7 +914,7 @@ export class OrdersService {
       ops.push(
         this.prisma.customerLoyaltyTransaction.deleteMany({
           where: { orderId: orderId },
-        })
+        }),
       );
     }
 
@@ -937,11 +970,18 @@ export class OrdersService {
           paymentStatus: dto.paymentStatus,
           billTotal: new Prisma.Decimal(dto.billTotal.toFixed(2)),
           billDiscountType: dto.billDiscount?.type,
-          billDiscountValue: dto.billDiscount !== undefined ? new Prisma.Decimal(dto.billDiscount.value.toFixed(2)) : null,
+          billDiscountValue:
+            dto.billDiscount !== undefined
+              ? new Prisma.Decimal(dto.billDiscount.value.toFixed(2))
+              : null,
           vatAmount: new Prisma.Decimal(dto.vatAmount.toFixed(2)),
-          serviceChargePercent: new Prisma.Decimal(dto.serviceChargePercent.toFixed(2)),
+          serviceChargePercent: new Prisma.Decimal(
+            dto.serviceChargePercent.toFixed(2),
+          ),
           totalAmount: totalAmountDecimal,
-          returnedAmount: new Prisma.Decimal((dto.returnedAmount ?? 0).toFixed(2)),
+          returnedAmount: new Prisma.Decimal(
+            (dto.returnedAmount ?? 0).toFixed(2),
+          ),
           remarks: dto.remarks,
           registerId: actor.registerId,
           registerAccountId: openAccount.id,
@@ -959,7 +999,7 @@ export class OrdersService {
           payments: { deleteMany: {} },
           extraCharges: { deleteMany: {} },
         },
-      })
+      }),
     );
 
     ops.push(
@@ -968,8 +1008,13 @@ export class OrdersService {
         data: {
           lines: {
             create: dto.items.map((line) => {
-              const effectiveQty = Math.max(0, line.quantity - (line.returnedAmount ?? 0));
-              const prevKotPrintedAt = kotPrintMap.get(`${line.id}-${line.variantId || ''}`);
+              const effectiveQty = Math.max(
+                0,
+                line.quantity - (line.returnedAmount ?? 0),
+              );
+              const prevKotPrintedAt = kotPrintMap.get(
+                `${line.id}-${line.variantId || ''}`,
+              );
               return {
                 menuItemId: line.id,
                 menuItemName: line.name,
@@ -979,14 +1024,18 @@ export class OrdersService {
                 quantity: new Prisma.Decimal(line.quantity),
                 discount: new Prisma.Decimal(line.discount.toFixed(2)),
                 netAmount: new Prisma.Decimal(line.netAmount.toFixed(2)),
-                returnedAmount: new Prisma.Decimal((line.returnedAmount ?? 0).toString()),
+                returnedAmount: new Prisma.Decimal(
+                  (line.returnedAmount ?? 0).toString(),
+                ),
                 kotPrintedAt: prevKotPrintedAt || undefined,
                 addons: {
                   create: (line.addons ?? []).map((a) => ({
                     addonId: a.addonId,
                     addonName: a.name,
                     addonPrice: new Prisma.Decimal(a.price.toFixed(2)),
-                    quantity: new Prisma.Decimal((a.quantity ?? effectiveQty).toString()),
+                    quantity: new Prisma.Decimal(
+                      (a.quantity ?? effectiveQty).toString(),
+                    ),
                   })),
                 },
               };
@@ -1009,7 +1058,7 @@ export class OrdersService {
             })),
           },
         },
-      })
+      }),
     );
 
     for (const [inventoryItemId, need] of consumption) {
@@ -1034,7 +1083,12 @@ export class OrdersService {
     }
 
     if (tableId && tableId !== oldOrder.tableId) {
-      ops.push(this.lockTableForOrderOp(tableId, orderId) as unknown as Prisma.PrismaPromise<unknown>);
+      ops.push(
+        this.lockTableForOrderOp(
+          tableId,
+          orderId,
+        ) as unknown as Prisma.PrismaPromise<unknown>,
+      );
     }
 
     try {
@@ -1076,8 +1130,9 @@ export class OrdersService {
       new Prisma.Decimal(0),
     );
     const lineDiscounts = s.lines.reduce(
-      (sum: any, line: any) => sum.add(new Prisma.Decimal(line.discount.toString())),
-      new Prisma.Decimal(0)
+      (sum: any, line: any) =>
+        sum.add(new Prisma.Decimal(line.discount.toString())),
+      new Prisma.Decimal(0),
     );
 
     let billDiscountAmount = new Prisma.Decimal(0);
@@ -1119,8 +1174,15 @@ export class OrdersService {
     };
   }
 
-  async listByAccountId(registerAccountId: string, restaurantId: string, pendingOnly = false) {
-    const whereClause: Prisma.OrderWhereInput = { registerAccountId, restaurantId };
+  async listByAccountId(
+    registerAccountId: string,
+    restaurantId: string,
+    pendingOnly = false,
+  ) {
+    const whereClause: Prisma.OrderWhereInput = {
+      registerAccountId,
+      restaurantId,
+    };
     if (pendingOnly) {
       whereClause.paymentStatus = OrderPaymentStatus.PENDING;
       whereClause.status = { not: OrderStatus.VOIDED };
@@ -1186,48 +1248,51 @@ export class OrdersService {
     const end = new Date(start);
     end.setDate(end.getDate() + 1);
 
-    const registerFilter = actor.registerId ? { registerId: actor.registerId } : {};
+    const registerFilter = actor.registerId
+      ? { registerId: actor.registerId }
+      : {};
 
-    const [closedOrders, voidedOrders, creditSettlementPayments] = await Promise.all([
-      this.prisma.order.findMany({
-        where: {
-          restaurantId,
-          orderType: OrderType.SALE,
-          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-          invoiceDate: { gte: start, lt: end },
-          ...registerFilter,
-        },
-        select: {
-          totalAmount: true,
-          returnedAmount: true,
-          paymentStatus: true,
-          payments: { select: { method: true, amount: true } },
-        },
-      }),
-      this.prisma.order.findMany({
-        where: {
-          restaurantId,
-          orderType: OrderType.SALE,
-          status: OrderStatus.VOIDED,
-          invoiceDate: { gte: start, lt: end },
-          ...registerFilter,
-        },
-        select: {
-          totalAmount: true,
-        },
-      }),
-      this.prisma.orderPayment.findMany({
-        where: {
-          createdAt: { gte: start, lt: end },
-          order: {
+    const [closedOrders, voidedOrders, creditSettlementPayments] =
+      await Promise.all([
+        this.prisma.order.findMany({
+          where: {
             restaurantId,
-            invoiceDate: { lt: start },
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+            invoiceDate: { gte: start, lt: end },
             ...registerFilter,
           },
-        },
-        select: { method: true, amount: true },
-      }),
-    ]);
+          select: {
+            totalAmount: true,
+            returnedAmount: true,
+            paymentStatus: true,
+            payments: { select: { method: true, amount: true } },
+          },
+        }),
+        this.prisma.order.findMany({
+          where: {
+            restaurantId,
+            orderType: OrderType.SALE,
+            status: OrderStatus.VOIDED,
+            invoiceDate: { gte: start, lt: end },
+            ...registerFilter,
+          },
+          select: {
+            totalAmount: true,
+          },
+        }),
+        this.prisma.orderPayment.findMany({
+          where: {
+            createdAt: { gte: start, lt: end },
+            order: {
+              restaurantId,
+              invoiceDate: { lt: start },
+              ...registerFilter,
+            },
+          },
+          select: { method: true, amount: true },
+        }),
+      ]);
 
     let cashPayment = new Prisma.Decimal(0);
     let cardPayment = new Prisma.Decimal(0);
@@ -1301,9 +1366,7 @@ export class OrdersService {
       throw new BadRequestException('Order is already voided.');
     }
 
-    let customer:
-      | { id: string; loyaltyPoints: Prisma.Decimal }
-      | null = null;
+    let customer: { id: string; loyaltyPoints: Prisma.Decimal } | null = null;
     if (existing.customerId) {
       customer = await this.prisma.customer.findFirst({
         where: { id: existing.customerId, restaurantId },
@@ -1590,7 +1653,7 @@ export class OrdersService {
       where: { id: { in: orderIds }, restaurantId },
       include: { payments: true, customer: true },
     });
-    
+
     const orderMap = new Map(orders.map((o) => [o.id, o]));
     const settleOps: Prisma.PrismaPromise<unknown>[] = [];
 
@@ -1608,26 +1671,38 @@ export class OrdersService {
         throw new NotFoundException(`Order not found: ${item.orderId}`);
       }
       if (order.status === OrderStatus.VOIDED) {
-        throw new BadRequestException(`Cannot settle a voided order: ${item.orderId}`);
+        throw new BadRequestException(
+          `Cannot settle a voided order: ${item.orderId}`,
+        );
       }
       if (order.orderType !== OrderType.SALE) {
-        throw new BadRequestException(`Only sale orders can be credit-settled: ${item.orderId}`);
+        throw new BadRequestException(
+          `Only sale orders can be credit-settled: ${item.orderId}`,
+        );
       }
       if (!order.customerId) {
-        throw new BadRequestException(`Order has no linked customer: ${item.orderId}`);
+        throw new BadRequestException(
+          `Order has no linked customer: ${item.orderId}`,
+        );
       }
 
       const outstanding = this.orderCreditOutstanding(order);
       if (outstanding.lte(0)) {
-        throw new BadRequestException(`Invoice has no outstanding credit balance: ${item.orderId}`);
+        throw new BadRequestException(
+          `Invoice has no outstanding credit balance: ${item.orderId}`,
+        );
       }
 
       const payAmount = new Prisma.Decimal(item.amount.toFixed(2));
       if (payAmount.lte(0)) {
-        throw new BadRequestException(`Amount must be greater than zero for order: ${item.orderId}`);
+        throw new BadRequestException(
+          `Amount must be greater than zero for order: ${item.orderId}`,
+        );
       }
       if (payAmount.gt(outstanding)) {
-        throw new BadRequestException(`Amount exceeds outstanding balance for order: ${item.orderId}`);
+        throw new BadRequestException(
+          `Amount exceeds outstanding balance for order: ${item.orderId}`,
+        );
       }
 
       const newOutstanding = outstanding.sub(payAmount);
@@ -1643,7 +1718,7 @@ export class OrdersService {
             amount: payAmount,
             registerAccountId: activeRegisterAccountId,
           },
-        })
+        }),
       );
       settleOps.push(
         this.prisma.order.update({
@@ -1651,19 +1726,22 @@ export class OrdersService {
           data: {
             paymentStatus: newPaymentStatus,
             status:
-              order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID
+              order.status === OrderStatus.OPEN &&
+              newPaymentStatus === OrderPaymentStatus.PAID
                 ? OrderStatus.CLOSED
                 : undefined,
             closedAt:
-              order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID
+              order.status === OrderStatus.OPEN &&
+              newPaymentStatus === OrderPaymentStatus.PAID
                 ? new Date()
                 : undefined,
             closedByUserId:
-              order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID
+              order.status === OrderStatus.OPEN &&
+              newPaymentStatus === OrderPaymentStatus.PAID
                 ? actor.sub
                 : undefined,
           },
-        })
+        }),
       );
       settleOps.push(
         this.createAuditEventOp(
@@ -1672,20 +1750,26 @@ export class OrdersService {
           actor.sub,
           OrderAuditEventType.CREDIT_SETTLED,
           undefined,
-          { amount: Number(payAmount.toFixed(2)) }
-        )
+          { amount: Number(payAmount.toFixed(2)) },
+        ),
       );
 
-      if (order.status === OrderStatus.OPEN && newPaymentStatus === OrderPaymentStatus.PAID && order.tableId) {
-        settleOps.push(this.releaseTableForOrderOp(order.tableId, item.orderId));
+      if (
+        order.status === OrderStatus.OPEN &&
+        newPaymentStatus === OrderPaymentStatus.PAID &&
+        order.tableId
+      ) {
+        settleOps.push(
+          this.releaseTableForOrderOp(order.tableId, item.orderId),
+        );
         settleOps.push(
           this.createAuditEventOp(
             item.orderId,
             restaurantId,
             actor.sub,
             OrderAuditEventType.CLOSED,
-            'Closed automatically after full settlement'
-          )
+            'Closed automatically after full settlement',
+          ),
         );
       }
     }
@@ -1728,11 +1812,16 @@ export class OrdersService {
 
       const returnQty = new Prisma.Decimal(item.returnQty.toString());
       if (returnQty.lte(0)) {
-        throw new BadRequestException('Return quantity must be greater than zero.');
+        throw new BadRequestException(
+          'Return quantity must be greater than zero.',
+        );
       }
 
-      const alreadyReturned = new Prisma.Decimal(line.returnedAmount.toString());
-      const previousPending = lineQtyUpdates.get(line.id) ?? new Prisma.Decimal(0);
+      const alreadyReturned = new Prisma.Decimal(
+        line.returnedAmount.toString(),
+      );
+      const previousPending =
+        lineQtyUpdates.get(line.id) ?? new Prisma.Decimal(0);
       const effectiveAlreadyReturned = alreadyReturned.add(previousPending);
       const lineQty = new Prisma.Decimal(line.quantity.toString());
       const availableQty = lineQty.sub(effectiveAlreadyReturned);
@@ -1802,11 +1891,23 @@ export class OrdersService {
 
     const refundMethods = dto.refunds?.length
       ? dto.refunds
-      : [{ method: OrderPayMethod.CASH, amount: this.decimalToNumber(totalRefund) }];
+      : [
+          {
+            method: OrderPayMethod.CASH,
+            amount: this.decimalToNumber(totalRefund),
+          },
+        ];
 
-    const providedRefundSum = refundMethods.reduce((sum, r) => sum + r.amount, 0);
-    if (Math.abs(providedRefundSum - this.decimalToNumber(totalRefund)) > 0.01) {
-      throw new BadRequestException('Refund methods total must equal the total refund amount.');
+    const providedRefundSum = refundMethods.reduce(
+      (sum, r) => sum + r.amount,
+      0,
+    );
+    if (
+      Math.abs(providedRefundSum - this.decimalToNumber(totalRefund)) > 0.01
+    ) {
+      throw new BadRequestException(
+        'Refund methods total must equal the total refund amount.',
+      );
     }
 
     const refundOps: Prisma.PrismaPromise<unknown>[] = [];
@@ -1822,7 +1923,7 @@ export class OrdersService {
       this.prisma.order.update({
         where: { id: orderId },
         data: { returnedAmount: { increment: totalRefund } },
-      })
+      }),
     );
     for (const rm of refundMethods) {
       if (rm.amount > 0) {
@@ -1918,7 +2019,10 @@ export class OrdersService {
     if (!order) {
       throw new NotFoundException('Order not found.');
     }
-    if (order.saleType !== MenuType.DINEIN || order.status !== OrderStatus.OPEN) {
+    if (
+      order.saleType !== MenuType.DINEIN ||
+      order.status !== OrderStatus.OPEN
+    ) {
       throw new BadRequestException('Only open dine-in bills can move tables.');
     }
     if (!order.tableId) {
@@ -1961,7 +2065,11 @@ export class OrdersService {
     return results[0];
   }
 
-  async mergeOrders(actor: AuthUser, sourceOrderId: string, dto: MergeOrdersDto) {
+  async mergeOrders(
+    actor: AuthUser,
+    sourceOrderId: string,
+    dto: MergeOrdersDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     if (sourceOrderId === dto.targetOrderId) {
       throw new BadRequestException('Source and target orders cannot be same.');
@@ -1969,7 +2077,11 @@ export class OrdersService {
     const [source, target] = await Promise.all([
       this.prisma.order.findFirst({
         where: { id: sourceOrderId, restaurantId },
-        include: { lines: { include: { addons: true } }, payments: true, extraCharges: true },
+        include: {
+          lines: { include: { addons: true } },
+          payments: true,
+          extraCharges: true,
+        },
       }),
       this.prisma.order.findFirst({
         where: { id: dto.targetOrderId, restaurantId },
@@ -2074,7 +2186,9 @@ export class OrdersService {
       throw new BadRequestException('No valid lines found to split.');
     }
     if (splitLines.length === source.lines.length) {
-      throw new BadRequestException('Cannot split all lines. Use move table instead.');
+      throw new BadRequestException(
+        'Cannot split all lines. Use move table instead.',
+      );
     }
 
     const newTableId = dto.tableId ?? source.tableId ?? undefined;
@@ -2154,7 +2268,10 @@ export class OrdersService {
     lockOps.push(
       this.prisma.order.update({
         where: { id: source.id },
-        data: { totalAmount: { decrement: splitTotal }, billTotal: { decrement: splitTotal } },
+        data: {
+          totalAmount: { decrement: splitTotal },
+          billTotal: { decrement: splitTotal },
+        },
       }),
     );
     lockOps.push(
@@ -2198,7 +2315,9 @@ export class OrdersService {
     end.setHours(23, 59, 59, 999);
 
     if (start > end) {
-      throw new BadRequestException('startDate must be before or equal to endDate.');
+      throw new BadRequestException(
+        'startDate must be before or equal to endDate.',
+      );
     }
 
     const limit = query.limit ?? 10;
@@ -2228,7 +2347,9 @@ export class OrdersService {
 
     return grouped.map((row, index) => {
       const totalQty = new Prisma.Decimal((row._sum.quantity ?? 0).toString());
-      const returned = new Prisma.Decimal((row._sum.returnedAmount ?? 0).toString());
+      const returned = new Prisma.Decimal(
+        (row._sum.returnedAmount ?? 0).toString(),
+      );
       const effectiveQty = totalQty.sub(returned);
       const revenue = new Prisma.Decimal((row._sum.netAmount ?? 0).toString());
 
@@ -2236,13 +2357,19 @@ export class OrdersService {
         rank: index + 1,
         menuItemId: row.menuItemId,
         menuItemName: row.menuItemName,
-        totalQuantitySold: this.decimalToNumber(effectiveQty.lt(0) ? new Prisma.Decimal(0) : effectiveQty),
+        totalQuantitySold: this.decimalToNumber(
+          effectiveQty.lt(0) ? new Prisma.Decimal(0) : effectiveQty,
+        ),
         totalRevenue: this.decimalToNumber(revenue),
       };
     });
   }
 
-  async markKotPrinted(actor: AuthUser, orderId: string, dto: MarkKotPrintedDto) {
+  async markKotPrinted(
+    actor: AuthUser,
+    orderId: string,
+    dto: MarkKotPrintedDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, restaurantId },
@@ -2256,9 +2383,7 @@ export class OrdersService {
     }
     const where: Prisma.OrderLineWhereInput = {
       orderId,
-      ...(dto.orderLineIds?.length
-        ? { id: { in: dto.orderLineIds } }
-        : {}),
+      ...(dto.orderLineIds?.length ? { id: { in: dto.orderLineIds } } : {}),
     };
     await this.prisma.$transaction([
       this.prisma.orderLine.updateMany({

@@ -15,13 +15,12 @@ import {
 
 export class CreateInventoryItemDto {
   @ApiPropertyOptional({
-    description: 'Unique id for this inventory item (provided by client or auto-generated)',
+    description:
+      'Unique id for this inventory item (provided by client or auto-generated)',
     example: 'inv-tomato-grade-a',
   })
   @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(1)
   id?: string;
@@ -62,8 +61,7 @@ export class CreateInventoryItemDto {
   alertEnabled?: boolean;
 
   @ApiPropertyOptional({
-    description:
-      'Minimum stock threshold. Required when alertEnabled is true.',
+    description: 'Minimum stock threshold. Required when alertEnabled is true.',
     example: 10,
   })
   @ValidateIf((dto: CreateInventoryItemDto) => dto.alertEnabled === true)

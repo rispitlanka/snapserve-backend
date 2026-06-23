@@ -61,9 +61,7 @@ export class CloudinaryService {
         throw err;
       }
       const msg = err instanceof Error ? err.message : String(err);
-      throw new BadRequestException(
-        `Cloudinary image upload failed: ${msg}`,
-      );
+      throw new BadRequestException(`Cloudinary image upload failed: ${msg}`);
     }
   }
 }

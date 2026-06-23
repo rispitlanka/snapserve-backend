@@ -4,14 +4,15 @@ import { validateSync, ValidationError } from 'class-validator';
 import { CreateMenuItemDto } from './dto/create-menu-item.dto';
 import { UpdateMenuItemDto } from './dto/update-menu-item.dto';
 
-function formatValidationErrors(errors: ValidationError[], parent = ''): string {
+function formatValidationErrors(
+  errors: ValidationError[],
+  parent = '',
+): string {
   const parts: string[] = [];
   for (const err of errors) {
     const path = parent ? `${parent}.${err.property}` : err.property;
     if (err.constraints) {
-      parts.push(
-        ...Object.values(err.constraints).map((m) => `${path}: ${m}`),
-      );
+      parts.push(...Object.values(err.constraints).map((m) => `${path}: ${m}`));
     }
     if (err.children?.length) {
       parts.push(formatValidationErrors(err.children, path));
@@ -20,8 +21,14 @@ function formatValidationErrors(errors: ValidationError[], parent = ''): string 
   return parts.join('; ');
 }
 
-export function parseCreateMenuItemFromDataField(dataJson: string): CreateMenuItemDto {
-  if (dataJson === undefined || dataJson === null || String(dataJson).trim() === '') {
+export function parseCreateMenuItemFromDataField(
+  dataJson: string,
+): CreateMenuItemDto {
+  if (
+    dataJson === undefined ||
+    dataJson === null ||
+    String(dataJson).trim() === ''
+  ) {
     throw new BadRequestException(
       'Field "data" is required: send a JSON string with id, name, categoryId, menuType, cost, and other menu item fields.',
     );
@@ -52,7 +59,11 @@ export function parseCreateMenuItemFromDataField(dataJson: string): CreateMenuIt
 export function parseUpdateMenuItemFromDataField(
   dataJson: string | undefined,
 ): UpdateMenuItemDto {
-  if (dataJson === undefined || dataJson === null || String(dataJson).trim() === '') {
+  if (
+    dataJson === undefined ||
+    dataJson === null ||
+    String(dataJson).trim() === ''
+  ) {
     return {};
   }
   let raw: unknown;

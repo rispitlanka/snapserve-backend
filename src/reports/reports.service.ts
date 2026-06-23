@@ -33,7 +33,9 @@ export class ReportsService {
     return actor.restaurantId;
   }
 
-  private decimalToNumber(value: Prisma.Decimal | number | null | undefined): number {
+  private decimalToNumber(
+    value: Prisma.Decimal | number | null | undefined,
+  ): number {
     return Number(new Prisma.Decimal(value ?? 0).toFixed(2));
   }
 
@@ -44,14 +46,19 @@ export class ReportsService {
     return `${year}-${month}-${day}`;
   }
 
-  private parseDateRange(startDate: string, endDate: string): { gte: Date; lte: Date } {
+  private parseDateRange(
+    startDate: string,
+    endDate: string,
+  ): { gte: Date; lte: Date } {
     const start = new Date(startDate);
     start.setHours(0, 0, 0, 0);
     const end = new Date(endDate);
     end.setHours(23, 59, 59, 999);
 
     if (start > end) {
-      throw new BadRequestException('startDate must be before or equal to endDate.');
+      throw new BadRequestException(
+        'startDate must be before or equal to endDate.',
+      );
     }
 
     return { gte: start, lte: end };
@@ -75,7 +82,9 @@ export class ReportsService {
         registerId: query.registerId,
         orderType: OrderType.SALE,
         status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-        paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
+        paymentStatus: {
+          in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+        },
         invoiceDate: dateRange,
       },
       include: {
@@ -102,7 +111,7 @@ export class ReportsService {
       );
       const lineDiscounts = s.lines.reduce(
         (sum, line) => sum.add(new Prisma.Decimal(line.discount.toString())),
-        new Prisma.Decimal(0)
+        new Prisma.Decimal(0),
       );
 
       let billDiscountAmount = new Prisma.Decimal(0);
@@ -117,13 +126,17 @@ export class ReportsService {
       const discount = lineDiscounts.add(billDiscountAmount);
 
       totalSales = totalSales.add(new Prisma.Decimal(s.totalAmount.toString()));
-      totalRefunds = totalRefunds.add(new Prisma.Decimal(s.returnedAmount.toString()));
+      totalRefunds = totalRefunds.add(
+        new Prisma.Decimal(s.returnedAmount.toString()),
+      );
       if (s.paymentStatus === OrderPaymentStatus.CREDIT) {
         const paidAmount = s.payments.reduce(
           (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
-          new Prisma.Decimal(0)
+          new Prisma.Decimal(0),
         );
-        const unpaid = new Prisma.Decimal(s.totalAmount.toString()).sub(paidAmount);
+        const unpaid = new Prisma.Decimal(s.totalAmount.toString()).sub(
+          paidAmount,
+        );
         creditSales = creditSales.add(unpaid);
       }
 
@@ -166,7 +179,10 @@ export class ReportsService {
     };
   }
 
-  async getCustomerSalesReport(actor: AuthUser, query: CustomerSalesReportQueryDto) {
+  async getCustomerSalesReport(
+    actor: AuthUser,
+    query: CustomerSalesReportQueryDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
@@ -183,7 +199,9 @@ export class ReportsService {
         restaurantId,
         customerId: query.customerId,
         status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-        paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
+        paymentStatus: {
+          in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+        },
         invoiceDate: dateRange,
       },
       include: {
@@ -213,7 +231,7 @@ export class ReportsService {
       );
       const lineDiscounts = o.lines.reduce(
         (sum, line) => sum.add(new Prisma.Decimal(line.discount.toString())),
-        new Prisma.Decimal(0)
+        new Prisma.Decimal(0),
       );
 
       let billDiscountAmount = new Prisma.Decimal(0);
@@ -228,13 +246,17 @@ export class ReportsService {
       const discount = lineDiscounts.add(billDiscountAmount);
 
       totalSales = totalSales.add(new Prisma.Decimal(o.totalAmount.toString()));
-      totalRefunds = totalRefunds.add(new Prisma.Decimal(o.returnedAmount.toString()));
+      totalRefunds = totalRefunds.add(
+        new Prisma.Decimal(o.returnedAmount.toString()),
+      );
       if (o.paymentStatus === OrderPaymentStatus.CREDIT) {
         const paidAmount = o.payments.reduce(
           (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
-          new Prisma.Decimal(0)
+          new Prisma.Decimal(0),
         );
-        const unpaid = new Prisma.Decimal(o.totalAmount.toString()).sub(paidAmount);
+        const unpaid = new Prisma.Decimal(o.totalAmount.toString()).sub(
+          paidAmount,
+        );
         creditSales = creditSales.add(unpaid);
       }
 
@@ -322,7 +344,9 @@ export class ReportsService {
               restaurantId,
               orderType: OrderType.SALE,
               status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-              paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
+              paymentStatus: {
+                in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+              },
               invoiceDate: dateRange,
             },
           },
@@ -377,7 +401,10 @@ export class ReportsService {
     };
   }
 
-  async getInventoryUsageReport(actor: AuthUser, query: InventoryUsageReportQueryDto) {
+  async getInventoryUsageReport(
+    actor: AuthUser,
+    query: InventoryUsageReportQueryDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
@@ -403,10 +430,19 @@ export class ReportsService {
     for (const m of movements) {
       const key = this.toDateKey(m.createdAt);
       const used = new Prisma.Decimal(m.quantityDelta.toString()).abs();
-      usageByDate.set(key, (usageByDate.get(key) ?? new Prisma.Decimal(0)).add(used));
+      usageByDate.set(
+        key,
+        (usageByDate.get(key) ?? new Prisma.Decimal(0)).add(used),
+      );
     }
 
-    const usage: { date: string; itemId: string; itemName: string; quantityUsed: number; unit: string }[] = [];
+    const usage: {
+      date: string;
+      itemId: string;
+      itemName: string;
+      quantityUsed: number;
+      unit: string;
+    }[] = [];
     const cursor = new Date(dateRange.gte);
     while (cursor <= dateRange.lte) {
       const key = this.toDateKey(cursor);
@@ -414,7 +450,9 @@ export class ReportsService {
         date: key,
         itemId: item.id,
         itemName: item.name,
-        quantityUsed: (usageByDate.get(key) ?? new Prisma.Decimal(0)).toNumber(),
+        quantityUsed: (
+          usageByDate.get(key) ?? new Prisma.Decimal(0)
+        ).toNumber(),
         unit: item.unit,
       });
       cursor.setDate(cursor.getDate() + 1);
@@ -431,38 +469,44 @@ export class ReportsService {
     };
   }
 
-  async getProfitAndLossReport(actor: AuthUser, query: ProfitLossReportQueryDto) {
+  async getProfitAndLossReport(
+    actor: AuthUser,
+    query: ProfitLossReportQueryDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
-    const [salesAgg, expensesAgg, purchasesAgg, creditSettledEvents] = await Promise.all([
-      this.prisma.order.aggregate({
-        where: {
-          restaurantId,
-          orderType: OrderType.SALE,
-          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-          paymentStatus: { in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT] },
-          invoiceDate: dateRange,
-        },
-        _sum: { totalAmount: true, returnedAmount: true },
-      }),
-      this.prisma.expense.aggregate({
-        where: { restaurantId, expenseDate: dateRange },
-        _sum: { amount: true },
-      }),
-      this.prisma.purchase.aggregate({
-        where: { restaurantId, receiveDate: dateRange },
-        _sum: { subTotal: true },
-      }),
-      this.prisma.orderAuditEvent.findMany({
-        where: {
-          restaurantId,
-          eventType: OrderAuditEventType.CREDIT_SETTLED,
-          createdAt: dateRange,
-        },
-        select: { payload: true },
-      }),
-    ]);
+    const [salesAgg, expensesAgg, purchasesAgg, creditSettledEvents] =
+      await Promise.all([
+        this.prisma.order.aggregate({
+          where: {
+            restaurantId,
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+            paymentStatus: {
+              in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+            },
+            invoiceDate: dateRange,
+          },
+          _sum: { totalAmount: true, returnedAmount: true },
+        }),
+        this.prisma.expense.aggregate({
+          where: { restaurantId, expenseDate: dateRange },
+          _sum: { amount: true },
+        }),
+        this.prisma.purchase.aggregate({
+          where: { restaurantId, receiveDate: dateRange },
+          _sum: { subTotal: true },
+        }),
+        this.prisma.orderAuditEvent.findMany({
+          where: {
+            restaurantId,
+            eventType: OrderAuditEventType.CREDIT_SETTLED,
+            createdAt: dateRange,
+          },
+          select: { payload: true },
+        }),
+      ]);
 
     const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
     const totalRefunds = new Prisma.Decimal(salesAgg._sum.returnedAmount ?? 0);
@@ -518,7 +562,9 @@ export class ReportsService {
     let overallTotalAmount = new Prisma.Decimal(0);
 
     const items = purchaseItems.map((item) => {
-      overallTotalAmount = overallTotalAmount.add(new Prisma.Decimal(item.total.toString()));
+      overallTotalAmount = overallTotalAmount.add(
+        new Prisma.Decimal(item.total.toString()),
+      );
       return {
         itemName: item.itemName,
         date: item.purchase.receiveDate,

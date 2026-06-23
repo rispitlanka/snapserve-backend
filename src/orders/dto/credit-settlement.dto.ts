@@ -1,6 +1,14 @@
 import { OrderPayMethod } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsNumber, Min, IsArray, ValidateNested, IsString, IsNotEmpty } from 'class-validator';
+import {
+  IsEnum,
+  IsNumber,
+  Min,
+  IsArray,
+  ValidateNested,
+  IsString,
+  IsNotEmpty,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreditSettlementDto {

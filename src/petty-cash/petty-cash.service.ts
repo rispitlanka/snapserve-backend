@@ -58,7 +58,10 @@ export class PettyCashService {
   }
 
   async setOpeningBalance(actor: AuthUser, dto: SetOpeningBalanceDto) {
-    const { restaurantId, registerId } = await this.requireRegister(actor, dto.registerId);
+    const { restaurantId, registerId } = await this.requireRegister(
+      actor,
+      dto.registerId,
+    );
 
     const existing = await (this.prisma as any).pettyCashOpening.findFirst({
       where: { restaurantId, registerId },
@@ -125,7 +128,10 @@ export class PettyCashService {
   }
 
   async createEntry(actor: AuthUser, dto: CreatePettyCashEntryDto) {
-    const { restaurantId, registerId } = await this.requireRegister(actor, dto.registerId);
+    const { restaurantId, registerId } = await this.requireRegister(
+      actor,
+      dto.registerId,
+    );
 
     // Make sure opening is set once before any entries
     const opening = await (this.prisma as any).pettyCashOpening.findFirst({
@@ -224,11 +230,20 @@ export class PettyCashService {
     });
   }
 
-  async updateEntry(actor: AuthUser, entryId: string, dto: UpdatePettyCashEntryDto) {
+  async updateEntry(
+    actor: AuthUser,
+    entryId: string,
+    dto: UpdatePettyCashEntryDto,
+  ) {
     const restaurantId = this.requireRestaurant(actor);
     const existing = await (this.prisma as any).pettyCashEntry.findFirst({
       where: { id: entryId, restaurantId },
-      select: { id: true, registerId: true, sessionId: true, createdById: true },
+      select: {
+        id: true,
+        registerId: true,
+        sessionId: true,
+        createdById: true,
+      },
     });
     if (!existing) {
       throw new NotFoundException('Petty cash entry not found.');
@@ -236,7 +251,9 @@ export class PettyCashService {
 
     // Optionally, enforce that only the same cashier in the same session can edit
     if (actor.role === Role.CASHIER && existing.createdById !== actor.sub) {
-      throw new ForbiddenException('You cannot edit entries created by another user.');
+      throw new ForbiddenException(
+        'You cannot edit entries created by another user.',
+      );
     }
 
     const data: Record<string, unknown> = {};
@@ -282,11 +299,14 @@ export class PettyCashService {
     }
 
     if (actor.role === Role.CASHIER && existing.createdById !== actor.sub) {
-      throw new ForbiddenException('You cannot delete entries created by another user.');
+      throw new ForbiddenException(
+        'You cannot delete entries created by another user.',
+      );
     }
 
-    await (this.prisma as any).pettyCashEntry.delete({ where: { id: entryId } });
+    await (this.prisma as any).pettyCashEntry.delete({
+      where: { id: entryId },
+    });
     return { success: true };
   }
 }
-

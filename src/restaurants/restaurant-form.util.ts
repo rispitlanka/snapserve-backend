@@ -3,14 +3,15 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync, ValidationError } from 'class-validator';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
 
-function formatValidationErrors(errors: ValidationError[], parent = ''): string {
+function formatValidationErrors(
+  errors: ValidationError[],
+  parent = '',
+): string {
   const parts: string[] = [];
   for (const err of errors) {
     const path = parent ? `${parent}.${err.property}` : err.property;
     if (err.constraints) {
-      parts.push(
-        ...Object.values(err.constraints).map((m) => `${path}: ${m}`),
-      );
+      parts.push(...Object.values(err.constraints).map((m) => `${path}: ${m}`));
     }
     if (err.children?.length) {
       parts.push(formatValidationErrors(err.children, path));
@@ -22,7 +23,11 @@ function formatValidationErrors(errors: ValidationError[], parent = ''): string 
 export function parseCreateRestaurantFromDataField(
   dataJson: string,
 ): CreateRestaurantDto {
-  if (dataJson === undefined || dataJson === null || String(dataJson).trim() === '') {
+  if (
+    dataJson === undefined ||
+    dataJson === null ||
+    String(dataJson).trim() === ''
+  ) {
     throw new BadRequestException(
       'Field "data" is required: send a JSON string with id, displayName, restaurantType, and other restaurant fields.',
     );

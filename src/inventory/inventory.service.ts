@@ -224,30 +224,29 @@ export class InventoryService {
 
   listAlertItems(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
-    return this.prisma.inventoryItem.findMany({
-      where: {
-        restaurantId,
-        alertEnabled: true,
-        minStock: { not: null },
-        currentStock: { lte: this.prisma.inventoryItem.fields.minStock },
-      },
-      include: this.includeItemRelations,
-      orderBy: [
-        { currentStock: 'asc' },
-        { name: 'asc' },
-      ],
-    }).then((items) =>
-      items.map((item) => ({
-        ...item,
-        alertTriggered: true,
-        shortage:
-          item.minStock === null
-            ? new Prisma.Decimal(0)
-            : new Prisma.Decimal(item.minStock.toString()).sub(
-                new Prisma.Decimal(item.currentStock.toString()),
-              ),
-      })),
-    );
+    return this.prisma.inventoryItem
+      .findMany({
+        where: {
+          restaurantId,
+          alertEnabled: true,
+          minStock: { not: null },
+          currentStock: { lte: this.prisma.inventoryItem.fields.minStock },
+        },
+        include: this.includeItemRelations,
+        orderBy: [{ currentStock: 'asc' }, { name: 'asc' }],
+      })
+      .then((items) =>
+        items.map((item) => ({
+          ...item,
+          alertTriggered: true,
+          shortage:
+            item.minStock === null
+              ? new Prisma.Decimal(0)
+              : new Prisma.Decimal(item.minStock.toString()).sub(
+                  new Prisma.Decimal(item.currentStock.toString()),
+                ),
+        })),
+      );
   }
 
   async adjustStock(
@@ -269,7 +268,9 @@ export class InventoryService {
     }
 
     const count = new Prisma.Decimal(dto.count);
-    const nextStock = new Prisma.Decimal(item.currentStock.toString()).sub(count);
+    const nextStock = new Prisma.Decimal(item.currentStock.toString()).sub(
+      count,
+    );
     const description = `manual-adjustment: ${dto.reason.trim()}`;
 
     const [updated] = await this.prisma.$transaction([
@@ -336,7 +337,7 @@ export class InventoryService {
       where: { id: itemId, restaurantId },
       select: { currentStock: true },
     });
-    
+
     if (!item) return [];
 
     const rows = await this.prisma.inventoryMovement.findMany({
@@ -344,16 +345,13 @@ export class InventoryService {
         inventoryItemId: itemId,
         restaurantId,
       },
-      orderBy: [
-        { createdAt: 'asc' },
-        { id: 'asc' },
-      ],
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 
     const currentStock = new Prisma.Decimal(item.currentStock.toString());
     const totalDelta = rows.reduce(
       (sum, row) => sum.add(new Prisma.Decimal(row.quantityDelta.toString())),
-      new Prisma.Decimal(0)
+      new Prisma.Decimal(0),
     );
 
     let endingStock = currentStock.sub(totalDelta);

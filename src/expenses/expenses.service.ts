@@ -22,11 +22,13 @@ export class ExpensesService {
 
   async create(actor: AuthUser, dto: CreateExpenseDto) {
     const restaurantId = this.requireRestaurant(actor);
-    
+
     let registerAccountId: string | undefined;
     if (dto.paymentMethod === 'CASH') {
       if (!dto.registerId) {
-        throw new ForbiddenException('A register must be selected when payment method is CASH.');
+        throw new ForbiddenException(
+          'A register must be selected when payment method is CASH.',
+        );
       }
       const openAccount = await this.prisma.registerAccount.findFirst({
         where: { registerId: dto.registerId, restaurantId, closedAt: null },
@@ -48,10 +50,12 @@ export class ExpensesService {
         paymentMethod: dto.paymentMethod,
         amount: new Prisma.Decimal(dto.amount.toFixed(2)),
         createdByUserId: actor.sub,
-        ...(dto.paymentMethod === 'CASH' && dto.registerId ? {
-          registerId: dto.registerId,
-          registerAccountId,
-        } : {}),
+        ...(dto.paymentMethod === 'CASH' && dto.registerId
+          ? {
+              registerId: dto.registerId,
+              registerAccountId,
+            }
+          : {}),
       },
       include: {
         createdBy: { select: { id: true, name: true } },
@@ -83,7 +87,10 @@ export class ExpensesService {
     }
 
     let registerAccountId: string | undefined;
-    if (dto.paymentMethod === 'CASH' || (existing.paymentMethod === 'CASH' && dto.paymentMethod === undefined)) {
+    if (
+      dto.paymentMethod === 'CASH' ||
+      (existing.paymentMethod === 'CASH' && dto.paymentMethod === undefined)
+    ) {
       const targetRegisterId = dto.registerId || existing.registerId;
       if (targetRegisterId) {
         const openAccount = await this.prisma.registerAccount.findFirst({
@@ -115,7 +122,7 @@ export class ExpensesService {
           ? { amount: new Prisma.Decimal(dto.amount.toFixed(2)) }
           : {}),
         ...(dto.paymentMethod === 'CASH' || dto.registerId
-          ? { 
+          ? {
               registerId: dto.registerId,
               registerAccountId,
             }

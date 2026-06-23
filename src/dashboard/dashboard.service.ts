@@ -1,5 +1,15 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import { OrderPayMethod, OrderPaymentStatus, OrderStatus, OrderType, Prisma } from '@prisma/client';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
+import {
+  OrderPayMethod,
+  OrderPaymentStatus,
+  OrderStatus,
+  OrderType,
+  Prisma,
+} from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { DashboardSummaryQueryDto } from './dto/dashboard-summary-query.dto';
@@ -15,11 +25,15 @@ export class DashboardService {
     return actor.restaurantId;
   }
 
-  private decimalToNumber(value: Prisma.Decimal | number | null | undefined): number {
+  private decimalToNumber(
+    value: Prisma.Decimal | number | null | undefined,
+  ): number {
     return Number(new Prisma.Decimal(value ?? 0).toFixed(2));
   }
 
-  private orderPaidTotal(payments: { amount: Prisma.Decimal }[]): Prisma.Decimal {
+  private orderPaidTotal(
+    payments: { amount: Prisma.Decimal }[],
+  ): Prisma.Decimal {
     return payments.reduce(
       (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
       new Prisma.Decimal(0),
@@ -39,14 +53,19 @@ export class DashboardService {
     return out.lt(0) ? new Prisma.Decimal(0) : out;
   }
 
-  private parseDateRange(startDate: string, endDate: string): { gte: Date; lte: Date } {
+  private parseDateRange(
+    startDate: string,
+    endDate: string,
+  ): { gte: Date; lte: Date } {
     const start = new Date(startDate);
     start.setHours(0, 0, 0, 0);
     const end = new Date(endDate);
     end.setHours(23, 59, 59, 999);
 
     if (start > end) {
-      throw new BadRequestException('startDate must be before or equal to endDate.');
+      throw new BadRequestException(
+        'startDate must be before or equal to endDate.',
+      );
     }
 
     return { gte: start, lte: end };
@@ -56,39 +75,40 @@ export class DashboardService {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
-    const [salesAgg, expensesAgg, purchasesAgg, creditOrders] = await Promise.all([
-      this.prisma.order.aggregate({
-        where: {
-          restaurantId,
-          orderType: OrderType.SALE,
-          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-          invoiceDate: dateRange,
-        },
-        _sum: { totalAmount: true, returnedAmount: true },
-      }),
-      this.prisma.expense.aggregate({
-        where: { restaurantId, expenseDate: dateRange },
-        _sum: { amount: true },
-      }),
-      this.prisma.purchase.aggregate({
-        where: { restaurantId, receiveDate: dateRange },
-        _sum: { subTotal: true },
-      }),
-      this.prisma.order.findMany({
-        where: {
-          restaurantId,
-          orderType: OrderType.SALE,
-          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-          paymentStatus: OrderPaymentStatus.CREDIT,
-          invoiceDate: dateRange,
-        },
-        select: {
-          totalAmount: true,
-          returnedAmount: true,
-          payments: { select: { amount: true } },
-        },
-      }),
-    ]);
+    const [salesAgg, expensesAgg, purchasesAgg, creditOrders] =
+      await Promise.all([
+        this.prisma.order.aggregate({
+          where: {
+            restaurantId,
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+            invoiceDate: dateRange,
+          },
+          _sum: { totalAmount: true, returnedAmount: true },
+        }),
+        this.prisma.expense.aggregate({
+          where: { restaurantId, expenseDate: dateRange },
+          _sum: { amount: true },
+        }),
+        this.prisma.purchase.aggregate({
+          where: { restaurantId, receiveDate: dateRange },
+          _sum: { subTotal: true },
+        }),
+        this.prisma.order.findMany({
+          where: {
+            restaurantId,
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+            paymentStatus: OrderPaymentStatus.CREDIT,
+            invoiceDate: dateRange,
+          },
+          select: {
+            totalAmount: true,
+            returnedAmount: true,
+            payments: { select: { amount: true } },
+          },
+        }),
+      ]);
 
     const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
     const totalRefunds = new Prisma.Decimal(salesAgg._sum.returnedAmount ?? 0);
@@ -105,7 +125,9 @@ export class DashboardService {
       totalSales: this.decimalToNumber(totalSales),
       totalExpenses: this.decimalToNumber(expensesAgg._sum.amount),
       totalPurchases: this.decimalToNumber(purchasesAgg._sum.subTotal),
-      totalCreditFutureSettlement: this.decimalToNumber(totalCreditFutureSettlement),
+      totalCreditFutureSettlement: this.decimalToNumber(
+        totalCreditFutureSettlement,
+      ),
     };
   }
 
@@ -113,43 +135,44 @@ export class DashboardService {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
-    const [closedOrders, voidedOrders, creditSettlementPayments] = await Promise.all([
-      this.prisma.order.findMany({
-        where: {
-          restaurantId,
-          orderType: OrderType.SALE,
-          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-          invoiceDate: dateRange,
-        },
-        select: {
-          totalAmount: true,
-          returnedAmount: true,
-          paymentStatus: true,
-          payments: { select: { method: true, amount: true } },
-        },
-      }),
-      this.prisma.order.findMany({
-        where: {
-          restaurantId,
-          orderType: OrderType.SALE,
-          status: OrderStatus.VOIDED,
-          invoiceDate: dateRange,
-        },
-        select: {
-          totalAmount: true,
-        },
-      }),
-      this.prisma.orderPayment.findMany({
-        where: {
-          createdAt: dateRange,
-          order: {
+    const [closedOrders, voidedOrders, creditSettlementPayments] =
+      await Promise.all([
+        this.prisma.order.findMany({
+          where: {
             restaurantId,
-            invoiceDate: { lt: dateRange.gte },
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+            invoiceDate: dateRange,
           },
-        },
-        select: { method: true, amount: true },
-      }),
-    ]);
+          select: {
+            totalAmount: true,
+            returnedAmount: true,
+            paymentStatus: true,
+            payments: { select: { method: true, amount: true } },
+          },
+        }),
+        this.prisma.order.findMany({
+          where: {
+            restaurantId,
+            orderType: OrderType.SALE,
+            status: OrderStatus.VOIDED,
+            invoiceDate: dateRange,
+          },
+          select: {
+            totalAmount: true,
+          },
+        }),
+        this.prisma.orderPayment.findMany({
+          where: {
+            createdAt: dateRange,
+            order: {
+              restaurantId,
+              invoiceDate: { lt: dateRange.gte },
+            },
+          },
+          select: { method: true, amount: true },
+        }),
+      ]);
 
     let cashPayment = new Prisma.Decimal(0);
     let cardPayment = new Prisma.Decimal(0);

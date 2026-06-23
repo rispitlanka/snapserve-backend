@@ -135,7 +135,8 @@ export class AuthService {
       return {
         accessToken: tokenBundle.accessToken,
         refreshToken: tokenBundle.refreshToken,
-        requiresRegisterSelection: session.user.role === Role.CASHIER && !session.registerId,
+        requiresRegisterSelection:
+          session.user.role === Role.CASHIER && !session.registerId,
         registerId: session.registerId,
       };
     });
@@ -147,7 +148,11 @@ export class AuthService {
       where: { tokenHash },
       include: { user: true },
     });
-    if (session?.user.role === Role.CASHIER && session.user.restaurantId && session.registerId) {
+    if (
+      session?.user.role === Role.CASHIER &&
+      session.user.restaurantId &&
+      session.registerId
+    ) {
       await this.releaseCashierRegister(
         session.user.id,
         session.user.restaurantId,
@@ -170,109 +175,119 @@ export class AuthService {
     }
     const restaurantId = actor.restaurantId;
 
-    const txResult = await this.prisma.$transaction(async (tx) => {
-      // Interactive tx param is typed with Omit<>; cast restores full client surface for TS/IDE.
-      const db = tx as unknown as PrismaClient;
-      const register = await db.register.findFirst({
-        where: { id: registerId, restaurantId, isActive: true },
-        select: { id: true, occupiedBySessionId: true },
-      });
-      if (!register) {
-        throw new BadRequestException('Register is not available.');
-      }
-      if (register.occupiedBySessionId) {
-        throw new ConflictException('Register is already occupied. Please log out from the other device first.');
-      }
-
-      await this.releaseCashierRegister(actor.sub, restaurantId, undefined, db);
-
-      const openAccount = await db.registerAccount.findFirst({
-        where: { registerId, restaurantId, closedAt: null },
-        select: { id: true, openedByUserId: true },
-      });
-      if (openAccount && openAccount.openedByUserId !== actor.sub) {
-        throw new ConflictException(
-          'Register is occupied. Only the cashier who opened it can resume or close it.',
-        );
-      }
-
-      const activeSession = await db.cashierRegisterSession.create({
-        data: {
-          restaurantId,
-          registerId,
-          cashierUserId: actor.sub,
-        },
-      });
-
-      const acquired = await db.register.updateMany({
-        where: {
-          id: registerId,
-          restaurantId,
-          occupiedBySessionId: null,
-        },
-        data: { occupiedBySessionId: activeSession.id },
-      });
-      if (acquired.count !== 1) {
-        throw new ConflictException('Register is already occupied.');
-      }
-
-      if (!openAccount) {
-        const lastClosedAccount = await db.registerAccount.findFirst({
-          where: { registerId, restaurantId, closedAt: { not: null } },
-          orderBy: { closedAt: 'desc' },
-          select: { closingBalanceOnHand: true },
+    const txResult = await this.prisma.$transaction(
+      async (tx) => {
+        // Interactive tx param is typed with Omit<>; cast restores full client surface for TS/IDE.
+        const db = tx as unknown as PrismaClient;
+        const register = await db.register.findFirst({
+          where: { id: registerId, restaurantId, isActive: true },
+          select: { id: true, occupiedBySessionId: true },
         });
+        if (!register) {
+          throw new BadRequestException('Register is not available.');
+        }
+        if (register.occupiedBySessionId) {
+          throw new ConflictException(
+            'Register is already occupied. Please log out from the other device first.',
+          );
+        }
 
-        const newAccount = await db.registerAccount.create({
+        await this.releaseCashierRegister(
+          actor.sub,
+          restaurantId,
+          undefined,
+          db,
+        );
+
+        const openAccount = await db.registerAccount.findFirst({
+          where: { registerId, restaurantId, closedAt: null },
+          select: { id: true, openedByUserId: true },
+        });
+        if (openAccount && openAccount.openedByUserId !== actor.sub) {
+          throw new ConflictException(
+            'Register is occupied. Only the cashier who opened it can resume or close it.',
+          );
+        }
+
+        const activeSession = await db.cashierRegisterSession.create({
           data: {
             restaurantId,
             registerId,
-            openedByUserId: actor.sub,
-            openingBalance: lastClosedAccount?.closingBalanceOnHand ?? 0,
+            cashierUserId: actor.sub,
           },
         });
 
-        await db.expense.updateMany({
+        const acquired = await db.register.updateMany({
           where: {
-            registerId,
-            registerAccountId: null,
-            paymentMethod: 'CASH',
+            id: registerId,
+            restaurantId,
+            occupiedBySessionId: null,
           },
-          data: { registerAccountId: newAccount.id },
+          data: { occupiedBySessionId: activeSession.id },
         });
+        if (acquired.count !== 1) {
+          throw new ConflictException('Register is already occupied.');
+        }
 
-        await db.purchasePayment.updateMany({
-          where: {
-            registerId,
-            registerAccountId: null,
-            method: 'CASH',
-          },
-          data: { registerAccountId: newAccount.id },
-        });
-      }
+        if (!openAccount) {
+          const lastClosedAccount = await db.registerAccount.findFirst({
+            where: { registerId, restaurantId, closedAt: { not: null } },
+            orderBy: { closedAt: 'desc' },
+            select: { closingBalanceOnHand: true },
+          });
 
-      const tokens = this.buildTokenBundle(
-        actor.sub,
-        actor.role,
-        restaurantId,
-        registerId,
-      );
-      await db.refreshSession.create({
-        data: {
-          userId: actor.sub,
-          tokenHash: this.hashToken(tokens.refreshToken),
-          expiresAt: tokens.refreshExpiresAt,
+          const newAccount = await db.registerAccount.create({
+            data: {
+              restaurantId,
+              registerId,
+              openedByUserId: actor.sub,
+              openingBalance: lastClosedAccount?.closingBalanceOnHand ?? 0,
+            },
+          });
+
+          await db.expense.updateMany({
+            where: {
+              registerId,
+              registerAccountId: null,
+              paymentMethod: 'CASH',
+            },
+            data: { registerAccountId: newAccount.id },
+          });
+
+          await db.purchasePayment.updateMany({
+            where: {
+              registerId,
+              registerAccountId: null,
+              method: 'CASH',
+            },
+            data: { registerAccountId: newAccount.id },
+          });
+        }
+
+        const tokens = this.buildTokenBundle(
+          actor.sub,
+          actor.role,
+          restaurantId,
           registerId,
-        },
-      });
+        );
+        await db.refreshSession.create({
+          data: {
+            userId: actor.sub,
+            tokenHash: this.hashToken(tokens.refreshToken),
+            expiresAt: tokens.refreshExpiresAt,
+            registerId,
+          },
+        });
 
-      return {
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-        requiresRegisterSelection: false,
-        registerId,
-      };
-    }, { timeout: 15000 });
+        return {
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          requiresRegisterSelection: false,
+          registerId,
+        };
+      },
+      { timeout: 15000 },
+    );
 
     const [restaurantTemplates, globalTemplates] = await Promise.all([
       this.prisma.restaurant.findUnique({
@@ -288,8 +303,14 @@ export class AuthService {
     return {
       ...txResult,
       printTemplates: {
-        BILL: restaurantTemplates?.billTemplate ?? globalTemplates?.billTemplate ?? null,
-        KOT: restaurantTemplates?.kotTemplate ?? globalTemplates?.kotTemplate ?? null,
+        BILL:
+          restaurantTemplates?.billTemplate ??
+          globalTemplates?.billTemplate ??
+          null,
+        KOT:
+          restaurantTemplates?.kotTemplate ??
+          globalTemplates?.kotTemplate ??
+          null,
       },
     };
   }

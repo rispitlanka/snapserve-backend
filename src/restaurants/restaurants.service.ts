@@ -73,8 +73,7 @@ export class RestaurantsService {
           mobileNumber: dto.mobileNumber ?? null,
           email: dto.email ?? null,
           website: dto.website ?? null,
-          businessRegistrationNumber:
-            dto.businessRegistrationNumber ?? null,
+          businessRegistrationNumber: dto.businessRegistrationNumber ?? null,
           taxId: dto.taxId ?? null,
           isActive: dto.isActive ?? true,
         },

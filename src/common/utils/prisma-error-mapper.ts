@@ -122,17 +122,14 @@ function uniqueConstraintMessage(
     Brand: 'A brand with this name already exists for this restaurant.',
     InventoryItem:
       'An inventory item with this name already exists for this restaurant.',
-    Register:
-      'A register with this name already exists for this restaurant.',
+    Register: 'A register with this name already exists for this restaurant.',
     Order:
       'Could not assign a unique invoice id. Please try creating the order again.',
     RefreshSession:
       'Session storage conflict. Please sign in again or retry the operation.',
-    MenuItemVariant:
-      'This variant is already linked to this menu item.',
+    MenuItemVariant: 'This variant is already linked to this menu item.',
     MenuItemAddon: 'This addon is already linked to this menu item.',
-    MenuItemIngredient:
-      'This ingredient is already linked to this menu item.',
+    MenuItemIngredient: 'This ingredient is already linked to this menu item.',
     MenuItemAddonIngredient:
       'This ingredient is already linked to this menu addon.',
     MenuItemVariantIngredient:

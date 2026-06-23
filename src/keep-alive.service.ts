@@ -54,9 +54,7 @@ export class KeepAliveService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       const detail =
         error instanceof Error ? error.message : JSON.stringify(error);
-      this.logger.warn(
-        `Keep-alive ping failed for ${url}: ${detail}`,
-      );
+      this.logger.warn(`Keep-alive ping failed for ${url}: ${detail}`);
     }
   }
 }

@@ -36,7 +36,10 @@ export class AssetManagementController {
   @ApiOperation({ summary: 'Create asset category' })
   @ApiBody({ type: CreateAssetCategoryDto })
   @Post('categories')
-  createCategory(@CurrentUser() actor: AuthUser, @Body() dto: CreateAssetCategoryDto) {
+  createCategory(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateAssetCategoryDto,
+  ) {
     return this.service.createCategory(actor, dto);
   }
 
@@ -57,7 +60,10 @@ export class AssetManagementController {
   @ApiOperation({ summary: 'Create asset location' })
   @ApiBody({ type: CreateAssetLocationDto })
   @Post('locations')
-  createLocation(@CurrentUser() actor: AuthUser, @Body() dto: CreateAssetLocationDto) {
+  createLocation(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateAssetLocationDto,
+  ) {
     return this.service.createLocation(actor, dto);
   }
 
@@ -126,11 +132,16 @@ export class AssetManagementController {
 
   @ApiOperation({ summary: 'List transactions for an asset item' })
   @Get('items/:itemId/transactions')
-  listTransactions(@CurrentUser() actor: AuthUser, @Param('itemId') itemId: string) {
+  listTransactions(
+    @CurrentUser() actor: AuthUser,
+    @Param('itemId') itemId: string,
+  ) {
     return this.service.listTransactions(actor, itemId);
   }
 
-  @ApiOperation({ summary: 'Update a transaction (recalculates item quantity)' })
+  @ApiOperation({
+    summary: 'Update a transaction (recalculates item quantity)',
+  })
   @ApiBody({ type: UpdateAssetTransactionDto })
   @Patch('transactions/:id')
   updateTransaction(
@@ -141,7 +152,9 @@ export class AssetManagementController {
     return this.service.updateTransaction(actor, id, dto);
   }
 
-  @ApiOperation({ summary: 'Delete a transaction (reverses its effect on quantity)' })
+  @ApiOperation({
+    summary: 'Delete a transaction (reverses its effect on quantity)',
+  })
   @Delete('transactions/:id')
   deleteTransaction(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
     return this.service.deleteTransaction(actor, id);

@@ -12,7 +12,8 @@ export class EmailService implements OnModuleInit {
   constructor(private readonly config: ConfigService) {}
 
   onModuleInit() {
-    this.from = this.config.get<string>('EMAIL_FROM') ?? 'noreply@snapserve.app';
+    this.from =
+      this.config.get<string>('EMAIL_FROM') ?? 'noreply@snapserve.app';
     this.transporter = nodemailer.createTransport({
       host: this.config.get<string>('SMTP_HOST'),
       port: Number(this.config.get<string>('SMTP_PORT') ?? 587),
@@ -26,10 +27,17 @@ export class EmailService implements OnModuleInit {
 
   async sendMail(to: string, subject: string, html: string): Promise<void> {
     try {
-      const info = await this.transporter.sendMail({ from: this.from, to, subject, html });
+      const info = await this.transporter.sendMail({
+        from: this.from,
+        to,
+        subject,
+        html,
+      });
       this.logger.log(`Email sent to ${to} — messageId: ${info.messageId}`);
     } catch (err) {
-      this.logger.error(`Failed to send email to ${to}: ${(err as Error).message}`);
+      this.logger.error(
+        `Failed to send email to ${to}: ${(err as Error).message}`,
+      );
     }
   }
 }

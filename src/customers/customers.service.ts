@@ -57,10 +57,7 @@ export class CustomersService {
     const c = await this.prisma.customer.findFirst({
       where: {
         restaurantId,
-        OR: [
-          { id: customerIdOrMobile },
-          { mobileNumber: customerIdOrMobile }
-        ]
+        OR: [{ id: customerIdOrMobile }, { mobileNumber: customerIdOrMobile }],
       },
       select: { id: true },
     });
@@ -98,7 +95,10 @@ export class CustomersService {
     if (!restaurantId) {
       throw new ForbiddenException('Restaurant context is required.');
     }
-    const realCustomerId = await this.assertCustomerInRestaurant(customerId, restaurantId);
+    const realCustomerId = await this.assertCustomerInRestaurant(
+      customerId,
+      restaurantId,
+    );
 
     const orders = await this.prisma.order.findMany({
       where: {
@@ -158,7 +158,10 @@ export class CustomersService {
     if (!restaurantId) {
       throw new ForbiddenException('Restaurant context is required.');
     }
-    const realCustomerId = await this.assertCustomerInRestaurant(customerId, restaurantId);
+    const realCustomerId = await this.assertCustomerInRestaurant(
+      customerId,
+      restaurantId,
+    );
 
     const orders = await this.prisma.order.findMany({
       where: {
@@ -206,7 +209,10 @@ export class CustomersService {
     if (!restaurantId) {
       throw new ForbiddenException('Restaurant context is required.');
     }
-    const realCustomerId = await this.assertCustomerInRestaurant(customerId, restaurantId);
+    const realCustomerId = await this.assertCustomerInRestaurant(
+      customerId,
+      restaurantId,
+    );
 
     const customer = await this.prisma.customer.findFirst({
       where: { id: realCustomerId, restaurantId },

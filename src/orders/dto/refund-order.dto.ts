@@ -17,7 +17,8 @@ export class RefundOrderLineDto {
   orderLineId!: string;
 
   @ApiProperty({
-    description: 'Quantity to return for this line (added to already returned qty)',
+    description:
+      'Quantity to return for this line (added to already returned qty)',
   })
   @IsNumber()
   @Min(0.001)

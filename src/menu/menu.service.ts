@@ -233,24 +233,24 @@ export class MenuService {
           sku: dto.sku,
           name: dto.name,
           categoryId: dto.categoryId,
-        menuTypes: dto.menuType,
-        kotEnabled: dto.kotEnabled ?? true,
-        cost: new Prisma.Decimal(dto.cost.toFixed(2)),
-        imageUrl: dto.menuImage,
-        status: dto.status ?? true,
-        variants: {
-          create: (dto.varients ?? []).map((v) => ({
-            variantId: v.id,
-            variantPrice: new Prisma.Decimal(v.varientPrice.toFixed(2)),
-          })),
+          menuTypes: dto.menuType,
+          kotEnabled: dto.kotEnabled ?? true,
+          cost: new Prisma.Decimal(dto.cost.toFixed(2)),
+          imageUrl: dto.menuImage,
+          status: dto.status ?? true,
+          variants: {
+            create: (dto.varients ?? []).map((v) => ({
+              variantId: v.id,
+              variantPrice: new Prisma.Decimal(v.varientPrice.toFixed(2)),
+            })),
+          },
+          addons: {
+            create: (dto.addons ?? []).map((a) => ({
+              addonId: a.id,
+              addonsPrice: new Prisma.Decimal(a.addonsPrice.toFixed(2)),
+            })),
+          },
         },
-        addons: {
-          create: (dto.addons ?? []).map((a) => ({
-            addonId: a.id,
-            addonsPrice: new Prisma.Decimal(a.addonsPrice.toFixed(2)),
-          })),
-        },
-      },
         include: this.menuItemDetailInclude,
       });
     } catch (error: unknown) {
@@ -269,7 +269,9 @@ export class MenuService {
             'A menu item with this name already exists for this restaurant. Choose a different name.',
           );
         }
-        throw new ConflictException('A conflict occurred while creating the menu item.');
+        throw new ConflictException(
+          'A conflict occurred while creating the menu item.',
+        );
       }
       throw error;
     }
@@ -537,10 +539,15 @@ export class MenuService {
       select: { id: true },
     });
     if (!miv) {
-      throw new NotFoundException('This variant is not attached to the menu item.');
+      throw new NotFoundException(
+        'This variant is not attached to the menu item.',
+      );
     }
 
-    const inv = await this.loadInventoryIngredient(restaurantId, dto.ingredientId);
+    const inv = await this.loadInventoryIngredient(
+      restaurantId,
+      dto.ingredientId,
+    );
     this.assertUnitMatchesInventory(inv.unit, dto.unit);
 
     await (this.prisma as any).menuItemVariantIngredient.upsert({
@@ -566,5 +573,56 @@ export class MenuService {
       where: { id: menuItemId },
       include: this.menuItemDetailInclude,
     });
+  }
+
+  async getPublicMenu(restaurantId: string) {
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: {
+        id: true,
+        name: true,
+        logoUrl: true,
+        addressLine1: true,
+        addressLine2: true,
+        city: true,
+        mobileNumber: true,
+      },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+
+    const categories = await this.prisma.menuCategory.findMany({
+      where: { restaurantId, status: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const items = await this.prisma.menuItem.findMany({
+      where: {
+        restaurantId,
+        status: true,
+        category: { status: true },
+      },
+      include: {
+        category: true,
+        variants: {
+          include: {
+            variant: true,
+          },
+        },
+        addons: {
+          include: {
+            addon: true,
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    return {
+      restaurant,
+      categories,
+      items,
+    };
   }
 }

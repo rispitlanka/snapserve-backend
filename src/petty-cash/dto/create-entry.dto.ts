@@ -59,7 +59,10 @@ export class CreatePettyCashEntryDto {
     enum: PettyCashReimbursementSource,
     description: 'Required when type is REIMBURSEMENT',
   })
-  @ValidateIf((dto: CreatePettyCashEntryDto) => dto.type === PettyCashEntryType.REIMBURSEMENT)
+  @ValidateIf(
+    (dto: CreatePettyCashEntryDto) =>
+      dto.type === PettyCashEntryType.REIMBURSEMENT,
+  )
   @IsEnum(PettyCashReimbursementSource)
   reimbursementSource?: PettyCashReimbursementSource;
 
@@ -75,4 +78,3 @@ export class CreatePettyCashEntryDto {
   @IsString()
   reimbursementRegisterId?: string;
 }
-

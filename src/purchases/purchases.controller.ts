@@ -1,6 +1,20 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { Role } from '@prisma/client';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -72,7 +86,10 @@ export class PurchasesController {
     },
   })
   @Post('drafts')
-  createDraft(@CurrentUser() actor: AuthUser, @Body() dto: SavePurchaseDraftDto) {
+  createDraft(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: SavePurchaseDraftDto,
+  ) {
     return this.purchasesService.createDraft(actor, dto);
   }
 

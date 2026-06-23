@@ -25,7 +25,9 @@ export class PurchasesService {
     return Number(value.toFixed(2));
   }
 
-  private purchasePaidTotal(payments: { amount: Prisma.Decimal }[]): Prisma.Decimal {
+  private purchasePaidTotal(
+    payments: { amount: Prisma.Decimal }[],
+  ): Prisma.Decimal {
     return payments.reduce(
       (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
       new Prisma.Decimal(0),
@@ -101,11 +103,15 @@ export class PurchasesService {
 
     const dto = this.validateDraftPayloadForPosting(draft.payload);
     const purchase = await this.createPostedPurchase(actor, dto);
-    await (this.prisma as any).purchaseDraft.delete({ where: { id: draft.id } });
+    await (this.prisma as any).purchaseDraft.delete({
+      where: { id: draft.id },
+    });
     return purchase;
   }
 
-  private validateDraftPayloadForPosting(payload: Prisma.JsonValue): CreatePurchaseDto {
+  private validateDraftPayloadForPosting(
+    payload: Prisma.JsonValue,
+  ): CreatePurchaseDto {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new BadRequestException(
         'Draft payload is incomplete. Save valid purchase fields before posting.',
@@ -255,7 +261,7 @@ export class PurchasesService {
       );
     }
 
-    const purchase = await this.prisma.purchase.create({
+    const purchase = (await this.prisma.purchase.create({
       data: {
         restaurantId,
         supplierId: dto.supplierId,
@@ -290,7 +296,7 @@ export class PurchasesService {
         items: true,
         payments: true,
       },
-    }) as any;
+    })) as any;
 
     if (dto.paymentMethod === PurchasePaymentMethod.CASH && dto.subTotal > 0) {
       let registerAccountId: string | undefined;
@@ -309,7 +315,9 @@ export class PurchasesService {
           method: 'CASH',
           amount: new Prisma.Decimal(dto.subTotal.toFixed(2)),
           note: 'Initial cash payment',
-          ...(dto.registerId ? { registerId: dto.registerId, registerAccountId } : {}),
+          ...(dto.registerId
+            ? { registerId: dto.registerId, registerAccountId }
+            : {}),
         },
       });
       purchase.payments.push(payment);
@@ -356,26 +364,32 @@ export class PurchasesService {
 
   list(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
-    return this.prisma.purchase.findMany({
-      where: { restaurantId },
-      include: {
-        supplier: true,
-        restaurantAdmin: { select: { id: true, name: true } },
-        items: true,
-        payments: { orderBy: { createdAt: 'asc' } },
-      },
-      orderBy: { receiveDate: 'desc' },
-    }).then((rows) =>
-      rows.map((p) => {
-        const paidTotal = this.purchasePaidTotal(p.payments);
-        const outstanding = new Prisma.Decimal(p.subTotal.toString()).sub(paidTotal);
-        return {
-          ...p,
-          paidTotal,
-          outstanding: outstanding.lt(0) ? new Prisma.Decimal(0) : outstanding,
-        };
-      }),
-    );
+    return this.prisma.purchase
+      .findMany({
+        where: { restaurantId },
+        include: {
+          supplier: true,
+          restaurantAdmin: { select: { id: true, name: true } },
+          items: true,
+          payments: { orderBy: { createdAt: 'asc' } },
+        },
+        orderBy: { receiveDate: 'desc' },
+      })
+      .then((rows) =>
+        rows.map((p) => {
+          const paidTotal = this.purchasePaidTotal(p.payments);
+          const outstanding = new Prisma.Decimal(p.subTotal.toString()).sub(
+            paidTotal,
+          );
+          return {
+            ...p,
+            paidTotal,
+            outstanding: outstanding.lt(0)
+              ? new Prisma.Decimal(0)
+              : outstanding,
+          };
+        }),
+      );
   }
 
   async settleCredit(
@@ -445,7 +459,9 @@ export class PurchasesService {
           method: dto.method,
           amount: payAmount,
           note: dto.note?.trim() || null,
-          ...(dto.method === 'CASH' && dto.registerId ? { registerId: dto.registerId, registerAccountId } : {}),
+          ...(dto.method === 'CASH' && dto.registerId
+            ? { registerId: dto.registerId, registerAccountId }
+            : {}),
         },
       }),
       this.prisma.purchase.update({
@@ -465,7 +481,9 @@ export class PurchasesService {
     });
 
     const paidTotal = this.purchasePaidTotal(updated.payments);
-    const remaining = new Prisma.Decimal(updated.subTotal.toString()).sub(paidTotal);
+    const remaining = new Prisma.Decimal(updated.subTotal.toString()).sub(
+      paidTotal,
+    );
     return {
       ...updated,
       paidTotal,

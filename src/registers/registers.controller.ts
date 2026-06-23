@@ -42,21 +42,28 @@ export class RegistersController {
     return this.registersService.list(actor);
   }
 
-  @ApiOperation({ summary: 'Get current open account for the cashier register' })
+  @ApiOperation({
+    summary: 'Get current open account for the cashier register',
+  })
   @Get('current-account')
   @Roles(Role.CASHIER)
   getCurrentAccount(@CurrentUser() actor: AuthUser) {
     return this.registersService.getCurrentAccount(actor);
   }
 
-  @ApiOperation({ summary: 'Get payment summary (cash, card, bank transfer, credit, refunds, voided) for the current open register account' })
+  @ApiOperation({
+    summary:
+      'Get payment summary (cash, card, bank transfer, credit, refunds, voided) for the current open register account',
+  })
   @Get('current-account-today-payment-summary')
   @Roles(Role.CASHIER)
   currentAccountPaymentSummary(@CurrentUser() actor: AuthUser) {
     return this.registersService.currentAccountPaymentSummary(actor);
   }
 
-  @ApiOperation({ summary: 'List all orders under the current open register account' })
+  @ApiOperation({
+    summary: 'List all orders under the current open register account',
+  })
   @Get('current-account/orders')
   @Roles(Role.CASHIER)
   getAccountOrders(
@@ -66,7 +73,9 @@ export class RegistersController {
     return this.registersService.getAccountOrders(actor, pending === 'true');
   }
 
-  @ApiOperation({ summary: 'Log a cash movement (in/out) for the current register account' })
+  @ApiOperation({
+    summary: 'Log a cash movement (in/out) for the current register account',
+  })
   @Post('cash-movement')
   @Roles(Role.CASHIER)
   logCashMovement(
@@ -76,13 +85,12 @@ export class RegistersController {
     return this.registersService.logCashMovement(actor, dto);
   }
 
-  @ApiOperation({ summary: 'Close the current open account for the cashier register' })
+  @ApiOperation({
+    summary: 'Close the current open account for the cashier register',
+  })
   @Post('close-account')
   @Roles(Role.CASHIER)
-  closeAccount(
-    @CurrentUser() actor: AuthUser,
-    @Body() dto: CloseAccountDto,
-  ) {
+  closeAccount(@CurrentUser() actor: AuthUser, @Body() dto: CloseAccountDto) {
     return this.registersService.closeAccount(actor, dto);
   }
 
