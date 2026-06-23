@@ -111,7 +111,7 @@ export class RestaurantsController {
   @ApiOperation({
     summary: 'Create restaurant (super admin only)',
     description:
-      'Send multipart/form-data: field "data" (JSON string of CreateRestaurantDto: id, displayName, restaurantType, optional address/contact/legal fields, optional logoUrl) and optional field "logo" (image file). If "logo" is sent, it is uploaded to Cloudinary and overrides logoUrl in "data".',
+      'Send multipart/form-data: field "data" (JSON string of CreateRestaurantDto: id, displayName, restaurantType, optional address/contact/legal fields, optional logoUrl, optional brandColor, optional imagePreviewOnPosScreen) and optional field "logo" (image file). If "logo" is sent, it is uploaded to Cloudinary and overrides logoUrl in "data".',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -122,7 +122,7 @@ export class RestaurantsController {
         data: {
           type: 'string',
           description:
-            'JSON string: id (business ID), displayName, restaurantType, optional logoUrl, address, mobileNumber, email, website, legal fields, isActive.',
+            'JSON string: id (business ID), displayName, restaurantType, optional logoUrl, address, mobileNumber, email, website, legal fields, isActive, brandColor, imagePreviewOnPosScreen.',
         },
         logo: {
           type: 'string',
