@@ -1,11 +1,21 @@
 import {
+  Body,
   Controller,
   Get,
-  Param,
-  Query,
   NotFoundException,
+  Param,
+  Post,
+  Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags, ApiQuery } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiCreatedResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
+import { CreatePublicOrderDto } from './dto/create-public-order.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Public Orders')
@@ -26,5 +36,20 @@ export class PublicOrdersController {
       throw new NotFoundException('Restaurant ID is required');
     }
     return this.ordersService.getPublicBill(invoiceId, restaurantId);
+  }
+
+  @ApiOperation({
+    summary: 'Create a new public order',
+    description:
+      'Allows customers to place orders directly without logging in (e.g. by scanning a QR code at a dining table).',
+  })
+  @ApiBody({ type: CreatePublicOrderDto })
+  @ApiCreatedResponse({
+    description: 'The public order has been successfully created.',
+  })
+  @ApiBadRequestResponse({ description: 'Invalid order input data.' })
+  @Post()
+  async createPublicOrder(@Body() dto: CreatePublicOrderDto) {
+    return this.ordersService.createPublicOrder(dto);
   }
 }

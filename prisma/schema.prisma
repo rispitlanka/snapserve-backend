@@ -76,6 +76,7 @@ model Restaurant {
   createdAt                  DateTime                     @default(now())
   updatedAt                  DateTime                     @updatedAt
   registerCashMovements      RegisterCashMovement[]
+  publicOrders               PublicOrder[]
 }
 
 enum PrintSettingType {
@@ -649,6 +650,7 @@ model DiningTable {
   occupiedOrderId String?    @unique
   occupiedOrder   Order?     @relation("TableOccupiedByOrder", fields: [occupiedOrderId], references: [id], onDelete: SetNull)
   orders          Order[]
+  publicOrders    PublicOrder[]
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
@@ -947,4 +949,52 @@ model OrderAuditEvent {
 
   @@index([orderId, createdAt])
   @@index([restaurantId, createdAt])
+}
+
+enum PublicOrderStatus {
+  PENDING
+  ACCEPTED
+  DENIED
+}
+
+model PublicOrder {
+  id              String            @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tableId         String?
+  table           DiningTable?      @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  customerName    String?
+  customerMobile  String?
+  deliveryAddress String?
+  status          PublicOrderStatus @default(PENDING)
+  totalAmount     Decimal           @db.Decimal(12, 2)
+  remarks         String?
+  lines           PublicOrderLine[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([restaurantId])
+}
+
+model PublicOrderLine {
+  id            String                 @id @default(cuid())
+  publicOrderId String
+  publicOrder   PublicOrder            @relation(fields: [publicOrderId], references: [id], onDelete: Cascade)
+  menuItemId    String
+  menuItemName  String
+  variantId     String?
+  variantName   String?
+  unitPrice     Decimal                @db.Decimal(12, 2)
+  quantity      Decimal                @db.Decimal(12, 3)
+  addons        PublicOrderLineAddon[]
+}
+
+model PublicOrderLineAddon {
+  id                String          @id @default(cuid())
+  publicOrderLineId String
+  publicOrderLine   PublicOrderLine @relation(fields: [publicOrderLineId], references: [id], onDelete: Cascade)
+  addonId           String
+  addonName         String
+  addonPrice        Decimal         @db.Decimal(12, 2)
+  quantity          Decimal         @db.Decimal(12, 3)
 }

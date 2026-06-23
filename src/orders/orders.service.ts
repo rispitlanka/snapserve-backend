@@ -31,6 +31,7 @@ import { MoveTableDto } from './dto/move-table.dto';
 import { RefundOrderDto } from './dto/refund-order.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
 import { TopSellingItemsQueryDto } from './dto/top-selling-items-query.dto';
+import { CreatePublicOrderDto } from './dto/create-public-order.dto';
 
 @Injectable()
 export class OrdersService {
@@ -2408,6 +2409,69 @@ export class OrdersService {
         variantName: true,
         quantity: true,
         kotPrintedAt: true,
+      },
+    });
+  }
+
+  async createPublicOrder(dto: CreatePublicOrderDto) {
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: dto.restaurantId },
+      select: { id: true },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+
+    if (dto.tableId) {
+      const table = await this.prisma.diningTable.findFirst({
+        where: {
+          id: dto.tableId,
+          restaurantId: dto.restaurantId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!table) {
+        throw new NotFoundException('Dining table not found or inactive.');
+      }
+    }
+
+    return this.prisma.publicOrder.create({
+      data: {
+        restaurantId: dto.restaurantId,
+        tableId: dto.tableId || null,
+        customerName: dto.customerName || null,
+        customerMobile: dto.customerMobile || null,
+        deliveryAddress: dto.deliveryAddress || null,
+        totalAmount: new Prisma.Decimal(dto.totalAmount.toFixed(2)),
+        remarks: dto.remarks || null,
+        lines: {
+          create: dto.items.map((item) => ({
+            menuItemId: item.id,
+            menuItemName: item.name,
+            variantId: item.variantId || null,
+            variantName: item.variantName || null,
+            unitPrice: new Prisma.Decimal(item.price.toFixed(2)),
+            quantity: new Prisma.Decimal(item.quantity),
+            addons: item.addons?.length
+              ? {
+                  create: item.addons.map((addon) => ({
+                    addonId: addon.addonId,
+                    addonName: addon.name,
+                    addonPrice: new Prisma.Decimal(addon.price.toFixed(2)),
+                    quantity: new Prisma.Decimal(addon.quantity),
+                  })),
+                }
+              : undefined,
+          })),
+        },
+      },
+      include: {
+        lines: {
+          include: {
+            addons: true,
+          },
+        },
       },
     });
   }
