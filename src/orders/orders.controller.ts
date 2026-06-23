@@ -70,6 +70,16 @@ export class OrdersController {
 
   @ApiOperation({
     summary:
+      'List all pending public orders for this restaurant (cashier/admin)',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Get('public-pending')
+  listPendingPublicOrders(@CurrentUser() actor: AuthUser) {
+    return this.ordersService.listPendingPublicOrders(actor);
+  }
+
+  @ApiOperation({
+    summary:
       'List sales (successful SALE orders) with invoice and financial columns',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)

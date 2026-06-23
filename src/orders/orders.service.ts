@@ -2492,4 +2492,24 @@ export class OrdersService {
     }
     return order;
   }
+
+  async listPendingPublicOrders(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    return this.prisma.publicOrder.findMany({
+      where: {
+        restaurantId,
+        status: 'PENDING',
+      },
+      include: {
+        lines: {
+          include: {
+            addons: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+  }
 }
