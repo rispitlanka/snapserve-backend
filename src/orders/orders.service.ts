@@ -326,6 +326,21 @@ export class OrdersService {
       deliveryCustomerName = customerName;
       deliveryCustomerMobile = customerMobile;
       deliveryAddress = address;
+    } else if (dto.saleType === MenuType.TAKE_AWAY) {
+      const customerName = dto.customerName?.trim();
+      const customerMobile = dto.customerMobile?.trim();
+      if (!customerName) {
+        throw new BadRequestException(
+          'customerName is required for take-away orders.',
+        );
+      }
+      if (!customerMobile) {
+        throw new BadRequestException(
+          'customerMobile is required for take-away orders.',
+        );
+      }
+      deliveryCustomerName = customerName;
+      deliveryCustomerMobile = customerMobile;
     } else if (dto.tableId || dto.waiterUserId) {
       throw new BadRequestException(
         'tableId and waiterUserId are allowed only for dine-in orders.',
