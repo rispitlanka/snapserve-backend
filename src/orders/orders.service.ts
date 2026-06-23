@@ -2476,9 +2476,10 @@ export class OrdersService {
     });
   }
 
-  async getPublicOrder(id: string) {
-    const order = await this.prisma.publicOrder.findUnique({
-      where: { id },
+  async getPublicOrderById(actor: AuthUser, id: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.publicOrder.findFirst({
+      where: { id, restaurantId },
       include: {
         lines: {
           include: {

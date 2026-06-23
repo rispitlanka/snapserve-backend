@@ -77,6 +77,8 @@ model Restaurant {
   updatedAt                  DateTime                     @updatedAt
   registerCashMovements      RegisterCashMovement[]
   publicOrders               PublicOrder[]
+  brandColor                 String?
+  imagePreviewOnPosScreen    Boolean                      @default(true)
 }
 
 enum PrintSettingType {

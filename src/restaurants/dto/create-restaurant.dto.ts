@@ -142,4 +142,21 @@ export class CreateRestaurantDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'HEX brand color of the restaurant',
+    example: '#ff0000',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  brandColor?: string;
+
+  @ApiPropertyOptional({
+    description: 'Whether to show image previews of items on the POS screen',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  imagePreviewOnPosScreen?: boolean;
 }

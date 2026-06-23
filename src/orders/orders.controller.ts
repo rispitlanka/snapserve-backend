@@ -111,6 +111,15 @@ export class OrdersController {
     return this.ordersService.getTopSellingItems(actor, query);
   }
 
+  @ApiOperation({
+    summary: 'Get details of a public order by ID (cashier/admin)',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Get('public/:id')
+  getPublicOrderById(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.ordersService.getPublicOrderById(actor, id);
+  }
+
   @ApiOperation({ summary: 'Get an order by id for this restaurant' })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
   @Get(':id')

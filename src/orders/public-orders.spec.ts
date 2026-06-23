@@ -11,7 +11,6 @@ describe('PublicOrdersController', () => {
   const mockOrdersService = {
     createPublicOrder: jest.fn(),
     getPublicBill: jest.fn(),
-    getPublicOrder: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -85,41 +84,6 @@ describe('PublicOrdersController', () => {
       );
 
       await expect(controller.createPublicOrder(dto)).rejects.toThrow(
-        NotFoundException,
-      );
-    });
-  });
-
-  describe('getPublicOrder', () => {
-    it('should return the public order details if found', async () => {
-      const mockOrder = {
-        id: 'pub-order-123',
-        restaurantId: 'rest-123',
-        status: 'PENDING',
-        totalAmount: 25.5,
-        lines: [],
-      };
-
-      mockOrdersService.getPublicOrder.mockResolvedValue(mockOrder);
-
-      const result = await controller.getPublicOrder('pub-order-123');
-
-      expect(service.getPublicOrder).toHaveBeenCalledWith('pub-order-123');
-      expect(result).toEqual(mockOrder);
-    });
-
-    it('should throw NotFoundException if order is not found', async () => {
-      mockOrdersService.getPublicOrder.mockRejectedValue(
-        new NotFoundException('Public order not found.'),
-      );
-
-      await expect(controller.getPublicOrder('invalid-id')).rejects.toThrow(
-        NotFoundException,
-      );
-    });
-
-    it('should throw NotFoundException if id is empty', async () => {
-      await expect(controller.getPublicOrder('')).rejects.toThrow(
         NotFoundException,
       );
     });

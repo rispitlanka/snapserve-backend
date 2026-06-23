@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEmail,
   IsOptional,
   IsString,
@@ -94,4 +95,21 @@ export class UpdateRestaurantProfileDto {
   @IsString()
   @IsUrl({ require_protocol: true })
   website?: string;
+
+  @ApiPropertyOptional({
+    description: 'HEX brand color of the restaurant',
+    example: '#ff0000',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  brandColor?: string;
+
+  @ApiPropertyOptional({
+    description: 'Whether to show image previews of items on the POS screen',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  imagePreviewOnPosScreen?: boolean;
 }

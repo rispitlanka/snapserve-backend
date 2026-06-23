@@ -27,6 +27,7 @@ describe('OrdersController', () => {
     mergeOrders: jest.fn(),
     splitOrder: jest.fn(),
     markKotPrinted: jest.fn(),
+    getPublicOrderById: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -78,6 +79,39 @@ describe('OrdersController', () => {
 
       expect(service.listPendingPublicOrders).toHaveBeenCalledWith(mockActor);
       expect(result).toEqual(mockOrders);
+    });
+  });
+
+  describe('getPublicOrderById', () => {
+    it('should retrieve public order details if owned by the same restaurant', async () => {
+      const mockActor: AuthUser = {
+        sub: 'user-123',
+        name: 'Cashier John',
+        role: Role.CASHIER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+
+      const mockOrder = {
+        id: 'pub-order-123',
+        restaurantId: 'rest-123',
+        status: 'PENDING',
+        totalAmount: 15.0,
+        lines: [],
+      };
+
+      mockOrdersService.getPublicOrderById.mockResolvedValue(mockOrder);
+
+      const result = await controller.getPublicOrderById(
+        mockActor,
+        'pub-order-123',
+      );
+
+      expect(service.getPublicOrderById).toHaveBeenCalledWith(
+        mockActor,
+        'pub-order-123',
+      );
+      expect(result).toEqual(mockOrder);
     });
   });
 });

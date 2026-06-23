@@ -50,6 +50,8 @@ export class RestaurantsService {
         loyaltyEnabled: true,
         loyaltyMargin: true,
         loyaltyPercentage: true,
+        brandColor: true,
+        imagePreviewOnPosScreen: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -76,6 +78,8 @@ export class RestaurantsService {
           businessRegistrationNumber: dto.businessRegistrationNumber ?? null,
           taxId: dto.taxId ?? null,
           isActive: dto.isActive ?? true,
+          brandColor: dto.brandColor ?? null,
+          imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen ?? true,
         },
       });
     } catch (error: unknown) {
@@ -134,6 +138,10 @@ export class RestaurantsService {
           : {}),
         ...(dto.taxId !== undefined ? { taxId: dto.taxId } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.brandColor !== undefined ? { brandColor: dto.brandColor } : {}),
+        ...(dto.imagePreviewOnPosScreen !== undefined
+          ? { imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen }
+          : {}),
       },
     });
   }
@@ -168,6 +176,10 @@ export class RestaurantsService {
           : {}),
         ...(dto.email !== undefined ? { email: dto.email } : {}),
         ...(dto.website !== undefined ? { website: dto.website } : {}),
+        ...(dto.brandColor !== undefined ? { brandColor: dto.brandColor } : {}),
+        ...(dto.imagePreviewOnPosScreen !== undefined
+          ? { imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen }
+          : {}),
       },
     });
   }
