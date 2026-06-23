@@ -182,6 +182,8 @@ model RefreshSession {
   replacedBySession   RefreshSession? @relation("SessionRotation", fields: [replacedBySessionId], references: [id], onDelete: SetNull)
   previousSession     RefreshSession? @relation("SessionRotation")
   createdAt           DateTime        @default(now())
+  registerId          String?
+  register            Register?       @relation(fields: [registerId], references: [id], onDelete: SetNull)
 }
 
 model Customer {
@@ -632,6 +634,7 @@ model Register {
   updatedAt           DateTime                 @updatedAt
   expenses            Expense[]
   purchasePayments    PurchasePayment[]
+  refreshSessions     RefreshSession[]
 
   @@unique([restaurantId, name])
 }

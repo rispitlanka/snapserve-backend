@@ -112,7 +112,7 @@ export class AuthService {
         session.user.id,
         session.user.role,
         session.user.restaurantId,
-        null,
+        session.registerId,
       );
 
       const newSession = await tx.refreshSession.create({
@@ -120,6 +120,7 @@ export class AuthService {
           userId: session.user.id,
           tokenHash: this.hashToken(tokenBundle.refreshToken),
           expiresAt: tokenBundle.refreshExpiresAt,
+          registerId: session.registerId,
         },
       });
 
@@ -134,8 +135,8 @@ export class AuthService {
       return {
         accessToken: tokenBundle.accessToken,
         refreshToken: tokenBundle.refreshToken,
-        requiresRegisterSelection: session.user.role === Role.CASHIER,
-        registerId: null,
+        requiresRegisterSelection: session.user.role === Role.CASHIER && !session.registerId,
+        registerId: session.registerId,
       };
     });
   }
@@ -146,10 +147,11 @@ export class AuthService {
       where: { tokenHash },
       include: { user: true },
     });
-    if (session?.user.role === Role.CASHIER && session.user.restaurantId) {
+    if (session?.user.role === Role.CASHIER && session.user.restaurantId && session.registerId) {
       await this.releaseCashierRegister(
         session.user.id,
         session.user.restaurantId,
+        session.registerId,
       );
     }
     await this.prisma.refreshSession.updateMany({
@@ -182,7 +184,7 @@ export class AuthService {
         throw new ConflictException('Register is already occupied. Please log out from the other device first.');
       }
 
-      await this.releaseCashierRegister(actor.sub, restaurantId, db);
+      await this.releaseCashierRegister(actor.sub, restaurantId, undefined, db);
 
       const openAccount = await db.registerAccount.findFirst({
         where: { registerId, restaurantId, closedAt: null },
@@ -260,6 +262,7 @@ export class AuthService {
           userId: actor.sub,
           tokenHash: this.hashToken(tokens.refreshToken),
           expiresAt: tokens.refreshExpiresAt,
+          registerId,
         },
       });
 
@@ -368,10 +371,16 @@ export class AuthService {
   private async releaseCashierRegister(
     userId: string,
     restaurantId: string,
+    registerId?: string,
     db: PrismaClient = this.prisma as unknown as PrismaClient,
   ) {
     const activeSessions = await db.cashierRegisterSession.findMany({
-      where: { cashierUserId: userId, restaurantId, endedAt: null },
+      where: {
+        cashierUserId: userId,
+        restaurantId,
+        endedAt: null,
+        ...(registerId ? { registerId } : {}),
+      },
       select: { id: true },
     });
     if (activeSessions.length === 0) {
