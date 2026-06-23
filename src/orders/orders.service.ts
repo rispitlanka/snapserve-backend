@@ -2475,4 +2475,21 @@ export class OrdersService {
       },
     });
   }
+
+  async getPublicOrder(id: string) {
+    const order = await this.prisma.publicOrder.findUnique({
+      where: { id },
+      include: {
+        lines: {
+          include: {
+            addons: true,
+          },
+        },
+      },
+    });
+    if (!order) {
+      throw new NotFoundException('Public order not found.');
+    }
+    return order;
+  }
 }

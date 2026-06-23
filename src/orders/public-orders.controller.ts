@@ -11,7 +11,10 @@ import {
   ApiBadRequestResponse,
   ApiBody,
   ApiCreatedResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
@@ -51,5 +54,27 @@ export class PublicOrdersController {
   @Post()
   async createPublicOrder(@Body() dto: CreatePublicOrderDto) {
     return this.ordersService.createPublicOrder(dto);
+  }
+
+  @ApiOperation({
+    summary: 'Get public order details by ID',
+    description:
+      'Allows customers to check the status of their order by its unique ID.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'The public order ID',
+    example: 'pub-order-123',
+  })
+  @ApiOkResponse({
+    description: 'Public order details retrieved successfully.',
+  })
+  @ApiNotFoundResponse({ description: 'Public order not found.' })
+  @Get(':id')
+  async getPublicOrder(@Param('id') id: string) {
+    if (!id) {
+      throw new NotFoundException('Public order ID is required');
+    }
+    return this.ordersService.getPublicOrder(id);
   }
 }
