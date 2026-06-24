@@ -2460,8 +2460,14 @@ export class OrdersService {
       throw new NotFoundException('Restaurant not found.');
     }
 
-    if (dto.saleType !== MenuType.TAKE_AWAY && dto.saleType !== MenuType.DELIVERY) {
-      throw new BadRequestException('Public orders only support TAKE_AWAY and DELIVERY.');
+    if (
+      dto.saleType !== MenuType.DINEIN &&
+      dto.saleType !== MenuType.TAKE_AWAY &&
+      dto.saleType !== MenuType.DELIVERY
+    ) {
+      throw new BadRequestException(
+        'Public orders only support DINEIN, TAKE_AWAY, and DELIVERY.',
+      );
     }
 
     if (!dto.customerName || !dto.customerMobile) {

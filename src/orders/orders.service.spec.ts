@@ -292,18 +292,41 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       ).rejects.toThrow('Restaurant not found.');
     });
 
-    it('should throw BadRequestException if saleType is DINEIN', async () => {
+    it('should successfully create a public order for DINEIN', async () => {
       mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
-      await expect(
-        service.createPublicOrder({
+      const mockCreatedOrder = { id: 'pub-order-dinein' };
+      mockPrismaService.publicOrder.create.mockResolvedValue(mockCreatedOrder);
+
+      const dto = {
+        restaurantId: 'rest-123',
+        saleType: MenuType.DINEIN,
+        customerName: 'Alice',
+        customerMobile: '1234567890',
+        totalAmount: 10,
+        items: [],
+      };
+
+      const result = await service.createPublicOrder(dto);
+      expect(result).toEqual(mockCreatedOrder);
+      expect(mockPrismaService.publicOrder.create).toHaveBeenCalledWith({
+        data: {
           restaurantId: 'rest-123',
           saleType: MenuType.DINEIN,
           customerName: 'Alice',
           customerMobile: '1234567890',
-          totalAmount: 10,
-          items: [],
-        }),
-      ).rejects.toThrow('Public orders only support TAKE_AWAY and DELIVERY.');
+          deliveryAddress: null,
+          totalAmount: new Prisma.Decimal('10.00'),
+          remarks: null,
+          lines: { create: [] },
+        },
+        include: {
+          lines: {
+            include: {
+              addons: true,
+            },
+          },
+        },
+      });
     });
 
     it('should throw BadRequestException if customerName is missing', async () => {
