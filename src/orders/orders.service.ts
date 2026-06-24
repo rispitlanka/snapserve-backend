@@ -2460,27 +2460,25 @@ export class OrdersService {
       throw new NotFoundException('Restaurant not found.');
     }
 
-    if (dto.tableId) {
-      const table = await this.prisma.diningTable.findFirst({
-        where: {
-          id: dto.tableId,
-          restaurantId: dto.restaurantId,
-          isActive: true,
-        },
-        select: { id: true },
-      });
-      if (!table) {
-        throw new NotFoundException('Dining table not found or inactive.');
-      }
+    if (dto.saleType !== MenuType.TAKE_AWAY && dto.saleType !== MenuType.DELIVERY) {
+      throw new BadRequestException('Public orders only support TAKE_AWAY and DELIVERY.');
+    }
+
+    if (!dto.customerName || !dto.customerMobile) {
+      throw new BadRequestException('Customer name and mobile number are required.');
+    }
+
+    if (dto.saleType === MenuType.DELIVERY && !dto.deliveryAddress) {
+      throw new BadRequestException('Delivery address is required for delivery orders.');
     }
 
     return this.prisma.publicOrder.create({
       data: {
         restaurantId: dto.restaurantId,
-        tableId: dto.tableId || null,
-        customerName: dto.customerName || null,
-        customerMobile: dto.customerMobile || null,
-        deliveryAddress: dto.deliveryAddress || null,
+        saleType: dto.saleType,
+        customerName: dto.customerName,
+        customerMobile: dto.customerMobile,
+        deliveryAddress: dto.saleType === MenuType.DELIVERY ? dto.deliveryAddress : null,
         totalAmount: new Prisma.Decimal(dto.totalAmount.toFixed(2)),
         remarks: dto.remarks || null,
         lines: {

@@ -48,6 +48,9 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     orderAuditEvent: {
       create: jest.fn(),
     },
+    publicOrder: {
+      create: jest.fn(),
+    },
     $transaction: jest.fn((promises) => Promise.all(promises)),
   };
 
@@ -271,6 +274,101 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
       where: { id: 'ing-cheese' },
       data: { currentStock: { decrement: new Prisma.Decimal('4.0000') } },
+    });
+  });
+
+  describe('createPublicOrder', () => {
+    it('should throw NotFoundException if restaurant does not exist', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue(null);
+      await expect(
+        service.createPublicOrder({
+          restaurantId: 'invalid-rest',
+          saleType: MenuType.TAKE_AWAY,
+          customerName: 'Alice',
+          customerMobile: '1234567890',
+          totalAmount: 10,
+          items: [],
+        }),
+      ).rejects.toThrow('Restaurant not found.');
+    });
+
+    it('should throw BadRequestException if saleType is DINEIN', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      await expect(
+        service.createPublicOrder({
+          restaurantId: 'rest-123',
+          saleType: MenuType.DINEIN,
+          customerName: 'Alice',
+          customerMobile: '1234567890',
+          totalAmount: 10,
+          items: [],
+        }),
+      ).rejects.toThrow('Public orders only support TAKE_AWAY and DELIVERY.');
+    });
+
+    it('should throw BadRequestException if customerName is missing', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      await expect(
+        service.createPublicOrder({
+          restaurantId: 'rest-123',
+          saleType: MenuType.TAKE_AWAY,
+          customerName: '',
+          customerMobile: '1234567890',
+          totalAmount: 10,
+          items: [],
+        }),
+      ).rejects.toThrow('Customer name and mobile number are required.');
+    });
+
+    it('should throw BadRequestException if deliveryAddress is missing for DELIVERY', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      await expect(
+        service.createPublicOrder({
+          restaurantId: 'rest-123',
+          saleType: MenuType.DELIVERY,
+          customerName: 'Alice',
+          customerMobile: '1234567890',
+          totalAmount: 10,
+          items: [],
+        }),
+      ).rejects.toThrow('Delivery address is required for delivery orders.');
+    });
+
+    it('should successfully create a public order for TAKE_AWAY without deliveryAddress', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      const mockCreatedOrder = { id: 'pub-order-123' };
+      mockPrismaService.publicOrder.create.mockResolvedValue(mockCreatedOrder);
+
+      const dto = {
+        restaurantId: 'rest-123',
+        saleType: MenuType.TAKE_AWAY,
+        customerName: 'Alice',
+        customerMobile: '1234567890',
+        totalAmount: 10,
+        items: [],
+      };
+
+      const result = await service.createPublicOrder(dto);
+      expect(result).toEqual(mockCreatedOrder);
+      expect(mockPrismaService.publicOrder.create).toHaveBeenCalledWith({
+        data: {
+          restaurantId: 'rest-123',
+          saleType: MenuType.TAKE_AWAY,
+          customerName: 'Alice',
+          customerMobile: '1234567890',
+          deliveryAddress: null,
+          totalAmount: new Prisma.Decimal('10.00'),
+          remarks: null,
+          lines: { create: [] },
+        },
+        include: {
+          lines: {
+            include: {
+              addons: true,
+            },
+          },
+        },
+      });
     });
   });
 });

@@ -8,7 +8,12 @@ import {
   IsString,
   Min,
   ValidateNested,
+  IsEnum,
+  IsIn,
+  ValidateIf,
+  IsNotEmpty,
 } from 'class-validator';
+import { MenuType } from '@prisma/client';
 
 export class CreatePublicOrderLineAddonDto {
   @ApiProperty()
@@ -74,24 +79,25 @@ export class CreatePublicOrderDto {
   @IsString()
   restaurantId!: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty({ enum: MenuType, description: 'Order sale type (TAKE_AWAY or DELIVERY)' })
+  @IsEnum(MenuType)
+  @IsIn([MenuType.TAKE_AWAY, MenuType.DELIVERY])
+  saleType!: MenuType;
+
+  @ApiProperty()
   @IsString()
-  tableId?: string;
+  @IsNotEmpty()
+  customerName!: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  customerMobile!: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @ValidateIf((dto: CreatePublicOrderDto) => dto.saleType === MenuType.DELIVERY)
   @IsString()
-  customerName?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  customerMobile?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsNotEmpty()
   deliveryAddress?: string;
 
   @ApiProperty()
