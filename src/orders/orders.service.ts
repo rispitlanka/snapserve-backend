@@ -435,7 +435,14 @@ export class OrdersService {
     for (const line of dto.items) {
       const menuItem = await this.prisma.menuItem.findFirst({
         where: { id: line.id, restaurantId },
-        include: { ingredients: true },
+        include: {
+          ingredients: true,
+          variants: {
+            include: {
+              ingredients: true,
+            },
+          },
+        },
       });
       if (!menuItem) {
         throw new BadRequestException(`Menu item not found: ${line.id}`);
@@ -453,6 +460,18 @@ export class OrdersService {
       for (const ing of menuItem.ingredients) {
         const perUnit = new Prisma.Decimal(ing.quantity.toString());
         addConsume(ing.inventoryItemId, perUnit.mul(effective));
+      }
+
+      if (line.variantId) {
+        const matchingVariant = menuItem.variants.find(
+          (v) => v.variantId === line.variantId,
+        );
+        if (matchingVariant) {
+          for (const ing of matchingVariant.ingredients) {
+            const perUnit = new Prisma.Decimal(ing.quantity.toString());
+            addConsume(ing.inventoryItemId, perUnit.mul(effective));
+          }
+        }
       }
 
       for (const ad of line.addons ?? []) {
@@ -796,7 +815,14 @@ export class OrdersService {
     for (const line of dto.items) {
       const menuItem = await this.prisma.menuItem.findFirst({
         where: { id: line.id, restaurantId },
-        include: { ingredients: true },
+        include: {
+          ingredients: true,
+          variants: {
+            include: {
+              ingredients: true,
+            },
+          },
+        },
       });
       if (!menuItem) {
         throw new BadRequestException(`Menu item not found: ${line.id}`);
@@ -814,6 +840,18 @@ export class OrdersService {
       for (const ing of menuItem.ingredients) {
         const perUnit = new Prisma.Decimal(ing.quantity.toString());
         addConsume(ing.inventoryItemId, perUnit.mul(effective));
+      }
+
+      if (line.variantId) {
+        const matchingVariant = menuItem.variants.find(
+          (v) => v.variantId === line.variantId,
+        );
+        if (matchingVariant) {
+          for (const ing of matchingVariant.ingredients) {
+            const perUnit = new Prisma.Decimal(ing.quantity.toString());
+            addConsume(ing.inventoryItemId, perUnit.mul(effective));
+          }
+        }
       }
 
       for (const ad of line.addons ?? []) {
