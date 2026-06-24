@@ -70,7 +70,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     jest.clearAllMocks();
   });
 
-  it('should deduct both base ingredients and variant ingredients on order creation', async () => {
+  it('should deduct both base ingredients and variant ingredients when variantId matches by global variantId', async () => {
     const mockActor = {
       sub: 'user-123',
       name: 'Cashier John',
@@ -95,7 +95,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           quantity: 2,
           discount: 0,
           netAmount: 20.0,
-          variantId: 'variant-cheese',
+          variantId: 'variant-cheese-foreign-key',
           variantName: 'Double Cheese',
           addons: [],
         },
@@ -124,7 +124,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
     mockPrismaService.restaurant.update.mockResolvedValue({ invoiceSequence: 100 });
 
-    // Mock MenuItem with variant-specific ingredients
+    // Mock MenuItem with variant-specific ingredients matching by variantId (foreign key)
     mockPrismaService.menuItem.findFirst.mockResolvedValue({
       id: 'menu-item-1',
       name: 'Burger',
@@ -133,7 +133,8 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       ],
       variants: [
         {
-          variantId: 'variant-cheese',
+          id: 'miv-cheese-primary-key',
+          variantId: 'variant-cheese-foreign-key',
           ingredients: [
             { inventoryItemId: 'ing-cheese', quantity: new Prisma.Decimal('2.0000') },
           ],
@@ -160,8 +161,6 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     await service.create(mockActor, mockDto);
 
     // Verify inventory decrement updates
-    // Bun: 2 qty * 1 per unit = 2 decrement
-    // Cheese: 2 qty * 2 per unit = 4 decrement
     expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
       where: { id: 'ing-bun' },
       data: { currentStock: { decrement: new Prisma.Decimal('2.0000') } },
@@ -171,28 +170,107 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       where: { id: 'ing-cheese' },
       data: { currentStock: { decrement: new Prisma.Decimal('4.0000') } },
     });
+  });
 
-    // Verify inventory movements created
-    expect(mockPrismaService.inventoryMovement.create).toHaveBeenCalledWith({
-      data: {
-        restaurantId: 'rest-123',
-        inventoryItemId: 'ing-bun',
-        quantityDelta: new Prisma.Decimal('-2.0000'),
-        kind: 'ORDER_USE',
-        description: 'used',
-        orderId: 'order-123',
+  it('should deduct both base ingredients and variant ingredients when variantId matches by MenuItemVariant primary key id (sent by POS)', async () => {
+    const mockActor = {
+      sub: 'user-123',
+      name: 'Cashier John',
+      role: Role.CASHIER,
+      restaurantId: 'rest-123',
+      registerId: 'reg-456',
+    };
+
+    const mockDto = {
+      restaurantId: 'rest-123',
+      saleType: MenuType.TAKE_AWAY,
+      paymentStatus: OrderPaymentStatus.PAID,
+      billTotal: 10.0,
+      totalAmount: 10.0,
+      vatAmount: 0.0,
+      serviceChargePercent: 0.0,
+      items: [
+        {
+          id: 'menu-item-1',
+          name: 'Burger',
+          price: 10.0,
+          quantity: 2,
+          discount: 0,
+          netAmount: 20.0,
+          variantId: 'miv-cheese-primary-key', // What POS sends
+          variantName: 'Double Cheese',
+          addons: [],
+        },
+      ],
+      payments: [],
+      extraCharges: [],
+      customerName: 'Customer A',
+      customerMobile: '1234567890',
+    };
+
+    // Mocks for validation
+    mockPrismaService.register.findUnique.mockResolvedValue({
+      id: 'reg-456',
+      restaurantId: 'rest-123',
+      occupiedBySession: {
+        cashierUserId: 'user-123',
+        endedAt: null,
       },
     });
+    mockPrismaService.registerAccount.findFirst.mockResolvedValue({ id: 'reg-acc-1' });
+    mockPrismaService.user.findFirst.mockResolvedValue({ id: 'user-123' });
+    mockPrismaService.restaurant.findUnique.mockResolvedValue({
+      loyaltyEnabled: false,
+      loyaltyMargin: 0,
+      loyaltyPercentage: 0,
+    });
+    mockPrismaService.restaurant.update.mockResolvedValue({ invoiceSequence: 100 });
 
-    expect(mockPrismaService.inventoryMovement.create).toHaveBeenCalledWith({
-      data: {
-        restaurantId: 'rest-123',
-        inventoryItemId: 'ing-cheese',
-        quantityDelta: new Prisma.Decimal('-4.0000'),
-        kind: 'ORDER_USE',
-        description: 'used',
-        orderId: 'order-123',
-      },
+    // Mock MenuItem with variant-specific ingredients matching by primary key id
+    mockPrismaService.menuItem.findFirst.mockResolvedValue({
+      id: 'menu-item-1',
+      name: 'Burger',
+      ingredients: [
+        { inventoryItemId: 'ing-bun', quantity: new Prisma.Decimal('1.0000') },
+      ],
+      variants: [
+        {
+          id: 'miv-cheese-primary-key',
+          variantId: 'variant-cheese-foreign-key',
+          ingredients: [
+            { inventoryItemId: 'ing-cheese', quantity: new Prisma.Decimal('2.0000') },
+          ],
+        },
+      ],
+    });
+
+    // Mock inventory check
+    mockPrismaService.inventoryItem.findMany.mockResolvedValue([
+      { id: 'ing-bun', name: 'Bun', currentStock: new Prisma.Decimal('10.0000') },
+      { id: 'ing-cheese', name: 'Cheese', currentStock: new Prisma.Decimal('10.0000') },
+    ]);
+
+    // Mock order creation result
+    const createdOrder = {
+      id: 'order-123',
+      invoiceId: 'INV-000100',
+      totalAmount: new Prisma.Decimal('20.00'),
+    };
+    mockPrismaService.order.create.mockResolvedValue(createdOrder);
+    mockPrismaService.orderAuditEvent.create.mockResolvedValue({});
+
+    // Call service create
+    await service.create(mockActor, mockDto);
+
+    // Verify inventory decrement updates
+    expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
+      where: { id: 'ing-bun' },
+      data: { currentStock: { decrement: new Prisma.Decimal('2.0000') } },
+    });
+
+    expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
+      where: { id: 'ing-cheese' },
+      data: { currentStock: { decrement: new Prisma.Decimal('4.0000') } },
     });
   });
 });

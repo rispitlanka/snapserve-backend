@@ -464,7 +464,7 @@ export class OrdersService {
 
       if (line.variantId) {
         const matchingVariant = menuItem.variants.find(
-          (v) => v.variantId === line.variantId,
+          (v) => v.id === line.variantId || v.variantId === line.variantId,
         );
         if (matchingVariant) {
           for (const ing of matchingVariant.ingredients) {
@@ -844,7 +844,7 @@ export class OrdersService {
 
       if (line.variantId) {
         const matchingVariant = menuItem.variants.find(
-          (v) => v.variantId === line.variantId,
+          (v) => v.id === line.variantId || v.variantId === line.variantId,
         );
         if (matchingVariant) {
           for (const ing of matchingVariant.ingredients) {
