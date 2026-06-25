@@ -628,6 +628,14 @@ export class OrdersService {
         ) as unknown as Prisma.PrismaPromise<unknown>,
       );
     }
+    if (dto.publicOrderId) {
+      stockOps.push(
+        this.prisma.publicOrder.updateMany({
+          where: { id: dto.publicOrderId, restaurantId },
+          data: { status: 'ACCEPTED' },
+        }) as unknown as Prisma.PrismaPromise<unknown>,
+      );
+    }
     for (const [inventoryItemId, need] of consumption) {
       stockOps.push(
         this.prisma.inventoryItem.update({
@@ -913,6 +921,15 @@ export class OrdersService {
     }
 
     const ops: Prisma.PrismaPromise<unknown>[] = [];
+
+    if (dto.publicOrderId) {
+      ops.push(
+        this.prisma.publicOrder.updateMany({
+          where: { id: dto.publicOrderId, restaurantId },
+          data: { status: 'ACCEPTED' },
+        }) as unknown as Prisma.PrismaPromise<unknown>,
+      );
+    }
 
     for (const m of oldOrder.inventoryMovements) {
       const restoreQty = new Prisma.Decimal(m.quantityDelta.toString()).mul(-1);
@@ -2554,5 +2571,16 @@ export class OrdersService {
         createdAt: 'desc',
       },
     });
+  }
+
+  async checkActiveRegisters(restaurantId: string) {
+    const activeRegistersCount = await this.prisma.register.count({
+      where: {
+        restaurantId,
+        isActive: true,
+        occupiedBySessionId: { not: null },
+      },
+    });
+    return { anyRegisterInUse: activeRegistersCount > 0 };
   }
 }

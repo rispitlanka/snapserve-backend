@@ -294,4 +294,11 @@ export class CreateOrderDto {
   @IsOptional()
   @IsString()
   idempotencyKey?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional public order id to link and mark as ACCEPTED',
+  })
+  @IsOptional()
+  @IsString()
+  publicOrderId?: string;
 }

@@ -57,7 +57,6 @@ describe('OrdersController', () => {
     it('should list all pending public orders for the cashier', async () => {
       const mockActor: AuthUser = {
         sub: 'user-123',
-        name: 'Cashier John',
         role: Role.CASHIER,
         restaurantId: 'rest-123',
         registerId: 'reg-456',
@@ -86,7 +85,6 @@ describe('OrdersController', () => {
     it('should retrieve public order details if owned by the same restaurant', async () => {
       const mockActor: AuthUser = {
         sub: 'user-123',
-        name: 'Cashier John',
         role: Role.CASHIER,
         restaurantId: 'rest-123',
         registerId: 'reg-456',

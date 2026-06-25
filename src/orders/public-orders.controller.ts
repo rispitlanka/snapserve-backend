@@ -52,4 +52,16 @@ export class PublicOrdersController {
   async createPublicOrder(@Body() dto: CreatePublicOrderDto) {
     return this.ordersService.createPublicOrder(dto);
   }
+
+  @ApiOperation({
+    summary: 'Check if any register of the restaurant is in use (occupied by a session)',
+  })
+  @ApiQuery({ name: 'restaurantId', required: true, type: String })
+  @Get('register-check')
+  async checkRegisterActive(@Query('restaurantId') restaurantId: string) {
+    if (!restaurantId) {
+      throw new NotFoundException('Restaurant ID is required');
+    }
+    return this.ordersService.checkActiveRegisters(restaurantId);
+  }
 }
