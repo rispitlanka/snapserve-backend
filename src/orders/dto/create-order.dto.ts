@@ -3,6 +3,7 @@ import {
   MenuType,
   OrderPayMethod,
   OrderPaymentStatus,
+  ServiceChargeType,
 } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -174,6 +175,25 @@ export class CreateOrderDto {
   @Min(0)
   @Type(() => Number)
   serviceChargePercent!: number;
+
+  @ApiPropertyOptional({ enum: ServiceChargeType })
+  @IsOptional()
+  @IsEnum(ServiceChargeType)
+  serviceChargeType?: ServiceChargeType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Type(() => Number)
+  serviceChargeValue?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Type(() => Number)
+  serviceChargeAmount?: number;
 
   @ApiProperty({ type: [ExtraChargeDto] })
   @IsArray()

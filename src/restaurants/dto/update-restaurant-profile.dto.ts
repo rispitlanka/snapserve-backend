@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
@@ -8,7 +8,11 @@ import {
   Matches,
   MinLength,
   IsUrl,
+  Min,
+  IsEnum,
+  IsNumber,
 } from 'class-validator';
+import { ServiceChargeType } from '@prisma/client';
 
 /**
  * Restaurant admin: display name, logo, contact & location only.
@@ -112,4 +116,21 @@ export class UpdateRestaurantProfileDto {
   @IsOptional()
   @IsBoolean()
   imagePreviewOnPosScreen?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  serviceChargeEnabled?: boolean;
+
+  @ApiPropertyOptional({ enum: ServiceChargeType })
+  @IsOptional()
+  @IsEnum(ServiceChargeType)
+  serviceChargeType?: ServiceChargeType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Type(() => Number)
+  serviceChargeValue?: number;
 }

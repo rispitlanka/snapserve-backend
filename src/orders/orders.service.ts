@@ -551,6 +551,13 @@ export class OrdersService {
         serviceChargePercent: new Prisma.Decimal(
           dto.serviceChargePercent.toFixed(2),
         ),
+        serviceChargeType: dto.serviceChargeType ?? 'PERCENTAGE',
+        serviceChargeValue: new Prisma.Decimal(
+          (dto.serviceChargeValue ?? 0).toFixed(2),
+        ),
+        serviceChargeAmount: new Prisma.Decimal(
+          (dto.serviceChargeAmount ?? 0).toFixed(2),
+        ),
         totalAmount: new Prisma.Decimal(dto.totalAmount.toFixed(2)),
         returnedAmount: new Prisma.Decimal(
           (dto.returnedAmount ?? 0).toFixed(2),
@@ -1034,6 +1041,13 @@ export class OrdersService {
           serviceChargePercent: new Prisma.Decimal(
             dto.serviceChargePercent.toFixed(2),
           ),
+          serviceChargeType: dto.serviceChargeType ?? 'PERCENTAGE',
+          serviceChargeValue: new Prisma.Decimal(
+            (dto.serviceChargeValue ?? 0).toFixed(2),
+          ),
+          serviceChargeAmount: new Prisma.Decimal(
+            (dto.serviceChargeAmount ?? 0).toFixed(2),
+          ),
           totalAmount: totalAmountDecimal,
           returnedAmount: new Prisma.Decimal(
             (dto.returnedAmount ?? 0).toFixed(2),
@@ -1209,7 +1223,7 @@ export class OrdersService {
       totalAmount: s.billTotal,
       discount,
       vatAmount: s.vatAmount,
-      serviceCharge: s.serviceChargePercent,
+      serviceCharge: s.serviceChargeAmount,
       extraCharge: extraChargeAmount,
       netAmount: s.totalAmount,
       returnedAmount: s.returnedAmount,

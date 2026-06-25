@@ -52,6 +52,9 @@ export class RestaurantsService {
         loyaltyPercentage: true,
         brandColor: true,
         imagePreviewOnPosScreen: true,
+        serviceChargeEnabled: true,
+        serviceChargeType: true,
+        serviceChargeValue: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -142,6 +145,9 @@ export class RestaurantsService {
         ...(dto.imagePreviewOnPosScreen !== undefined
           ? { imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen }
           : {}),
+        ...(dto.serviceChargeEnabled !== undefined ? { serviceChargeEnabled: dto.serviceChargeEnabled } : {}),
+        ...(dto.serviceChargeType !== undefined ? { serviceChargeType: dto.serviceChargeType } : {}),
+        ...(dto.serviceChargeValue !== undefined ? { serviceChargeValue: new Prisma.Decimal(dto.serviceChargeValue.toFixed(2)) } : {}),
       },
     });
   }
@@ -180,6 +186,9 @@ export class RestaurantsService {
         ...(dto.imagePreviewOnPosScreen !== undefined
           ? { imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen }
           : {}),
+        ...(dto.serviceChargeEnabled !== undefined ? { serviceChargeEnabled: dto.serviceChargeEnabled } : {}),
+        ...(dto.serviceChargeType !== undefined ? { serviceChargeType: dto.serviceChargeType } : {}),
+        ...(dto.serviceChargeValue !== undefined ? { serviceChargeValue: new Prisma.Decimal(dto.serviceChargeValue.toFixed(2)) } : {}),
       },
     });
   }

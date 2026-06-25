@@ -1,6 +1,6 @@
-import { RestaurantType } from '@prisma/client';
+import { RestaurantType, ServiceChargeType } from '@prisma/client';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
@@ -10,6 +10,8 @@ import {
   Matches,
   MinLength,
   IsUrl,
+  Min,
+  IsNumber,
 } from 'class-validator';
 
 /** Super admin only: can update any field including locked ones for restaurant admins. */
@@ -133,4 +135,21 @@ export class UpdateRestaurantDto {
   @IsOptional()
   @IsBoolean()
   imagePreviewOnPosScreen?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  serviceChargeEnabled?: boolean;
+
+  @ApiPropertyOptional({ enum: ServiceChargeType })
+  @IsOptional()
+  @IsEnum(ServiceChargeType)
+  serviceChargeType?: ServiceChargeType;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Type(() => Number)
+  serviceChargeValue?: number;
 }
