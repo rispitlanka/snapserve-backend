@@ -181,14 +181,25 @@ export class AuthService {
         const db = tx as unknown as PrismaClient;
         const register = await db.register.findFirst({
           where: { id: registerId, restaurantId, isActive: true },
-          select: { id: true, occupiedBySessionId: true },
+          select: {
+            id: true,
+            occupiedBySessionId: true,
+            occupiedBySession: {
+              select: {
+                cashierUserId: true,
+              },
+            },
+          },
         });
         if (!register) {
           throw new BadRequestException('Register is not available.');
         }
-        if (register.occupiedBySessionId) {
+        if (
+          register.occupiedBySessionId &&
+          register.occupiedBySession?.cashierUserId !== actor.sub
+        ) {
           throw new ConflictException(
-            'Register is already occupied. Please log out from the other device first.',
+            'Register is already occupied by another cashier. Please log out from the other device first.',
           );
         }
 
