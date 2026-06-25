@@ -2583,4 +2583,22 @@ export class OrdersService {
     });
     return { anyRegisterInUse: activeRegistersCount > 0 };
   }
+
+  async declinePublicOrder(actor: AuthUser, id: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.publicOrder.findFirst({
+      where: { id, restaurantId },
+      select: { id: true, status: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Public order not found.');
+    }
+    if (order.status !== 'PENDING') {
+      throw new BadRequestException('Only pending orders can be declined.');
+    }
+    return this.prisma.publicOrder.update({
+      where: { id },
+      data: { status: 'DENIED' },
+    });
+  }
 }

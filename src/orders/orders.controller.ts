@@ -48,6 +48,15 @@ export class OrdersController {
   }
 
   @ApiOperation({
+    summary: 'Decline/deny a pending public order (cashier/admin)',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Patch('public/:id/decline')
+  declinePublicOrder(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.ordersService.declinePublicOrder(actor, id);
+  }
+
+  @ApiOperation({
     summary:
       'Update an existing draft order. Replaces lines, restores old inventory, and deducts new inventory.',
   })
