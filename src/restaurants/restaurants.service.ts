@@ -83,6 +83,19 @@ export class RestaurantsService {
           isActive: dto.isActive ?? true,
           brandColor: dto.brandColor ?? null,
           imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen ?? true,
+          ...(dto.serviceChargeEnabled !== undefined
+            ? { serviceChargeEnabled: dto.serviceChargeEnabled }
+            : {}),
+          ...(dto.serviceChargeType !== undefined
+            ? { serviceChargeType: dto.serviceChargeType }
+            : {}),
+          ...(dto.serviceChargeValue !== undefined
+            ? {
+                serviceChargeValue: new Prisma.Decimal(
+                  dto.serviceChargeValue.toFixed(2),
+                ),
+              }
+            : {}),
         },
       });
     } catch (error: unknown) {
