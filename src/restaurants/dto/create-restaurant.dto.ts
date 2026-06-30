@@ -1,13 +1,15 @@
-import { RestaurantType } from '@prisma/client';
+import { RestaurantType, ServiceChargeType } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
+  Min,
   MinLength,
   IsUrl,
 } from 'class-validator';
@@ -159,4 +161,21 @@ export class CreateRestaurantDto {
   @IsOptional()
   @IsBoolean()
   imagePreviewOnPosScreen?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  serviceChargeEnabled?: boolean;
+
+  @ApiPropertyOptional({ enum: ServiceChargeType, default: ServiceChargeType.PERCENTAGE })
+  @IsOptional()
+  @IsEnum(ServiceChargeType)
+  serviceChargeType?: ServiceChargeType;
+
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Type(() => Number)
+  serviceChargeValue?: number;
 }
