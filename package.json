@@ -21,6 +21,12 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "prisma db seed",
+    "db:migrate:dev": "dotenv -e .env.development -- prisma migrate dev",
+    "db:migrate:prod": "dotenv -e .env.production -- prisma migrate deploy",
+    "db:seed:dev": "dotenv -e .env.development -- prisma db seed",
+    "db:seed:prod": "dotenv -e .env.production -- prisma db seed",
+    "db:clean:dev": "dotenv -e .env.development -- ts-node scripts/clean-db.ts && dotenv -e .env.development -- prisma db seed",
+    "db:clean:prod": "dotenv -e .env.production -- ts-node scripts/clean-db.ts && dotenv -e .env.production -- prisma db seed",
     "postinstall": "prisma generate"
   },
   "prisma": {
@@ -64,6 +70,7 @@
     "@types/passport-jwt": "^4.0.1",
     "@types/pg": "^8.20.0",
     "@types/supertest": "^6.0.2",
+    "dotenv-cli": "^11.0.0",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",
