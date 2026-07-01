@@ -11,6 +11,7 @@ import {
   IsString,
   ValidateNested,
 } from 'class-validator';
+import { MaxDecimalPlaces } from '../../common/validators/max-decimal-places.validator';
 
 export class CreatePurchaseItemDto {
   @ApiProperty({ description: 'Inventory item id' })
@@ -33,16 +34,19 @@ export class CreatePurchaseItemDto {
 
   @ApiProperty({ example: 50 })
   @IsNumber()
+  @MaxDecimalPlaces(3)
   @Type(() => Number)
   purchasePrice!: number;
 
   @ApiProperty({ example: 65 })
   @IsNumber()
+  @MaxDecimalPlaces(3)
   @Type(() => Number)
   sellingPrice!: number;
 
   @ApiProperty({ example: 500 })
   @IsNumber()
+  @MaxDecimalPlaces(3)
   @Type(() => Number)
   total!: number;
 }
@@ -80,6 +84,7 @@ export class CreatePurchaseDto {
 
   @ApiProperty({ description: 'Must equal sum of line totals' })
   @IsNumber()
+  @MaxDecimalPlaces(3)
   @Type(() => Number)
   subTotal!: number;
 

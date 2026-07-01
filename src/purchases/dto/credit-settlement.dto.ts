@@ -2,6 +2,7 @@ import { PurchaseSettlementMethod } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { MaxDecimalPlaces } from '../../common/validators/max-decimal-places.validator';
 
 export class PurchaseCreditSettlementDto {
   @ApiProperty({
@@ -9,7 +10,8 @@ export class PurchaseCreditSettlementDto {
     example: 500,
   })
   @IsNumber()
-  @Min(0.01)
+  @Min(0.001)
+  @MaxDecimalPlaces(3)
   @Type(() => Number)
   amount!: number;
 
