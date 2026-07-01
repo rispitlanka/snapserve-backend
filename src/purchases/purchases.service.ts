@@ -17,12 +17,19 @@ import { PurchaseCreditSettlementDto } from './dto/credit-settlement.dto';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { SavePurchaseDraftDto } from './dto/save-purchase-draft.dto';
 
+const MONEY_DECIMAL_PLACES = 3;
+const MONEY_TOLERANCE = 0.001;
+
 @Injectable()
 export class PurchasesService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private roundMoney(value: number): Prisma.Decimal {
+    return new Prisma.Decimal(value.toFixed(MONEY_DECIMAL_PLACES));
+  }
+
   private decimalToNumber(value: Prisma.Decimal): number {
-    return Number(value.toFixed(2));
+    return Number(value.toFixed(MONEY_DECIMAL_PLACES));
   }
 
   private purchasePaidTotal(
@@ -237,7 +244,7 @@ export class PurchasesService {
     }
 
     const sum = dto.items.reduce((acc, line) => acc + line.total, 0);
-    if (Math.abs(sum - dto.subTotal) > 0.01) {
+    if (Math.abs(sum - dto.subTotal) > MONEY_TOLERANCE) {
       throw new BadRequestException(
         'subTotal must equal the sum of all line totals.',
       );
@@ -277,16 +284,16 @@ export class PurchasesService {
             ? PurchasePaymentStatus.CREDIT
             : PurchasePaymentStatus.PAID,
         restaurantAdminId: actor.sub,
-        subTotal: new Prisma.Decimal(dto.subTotal.toFixed(2)),
+        subTotal: this.roundMoney(dto.subTotal),
         items: {
           create: dto.items.map((line) => ({
             inventoryItemId: line.inventoryItemId,
             itemName: line.itemName,
             quantity: new Prisma.Decimal(line.quantity),
             description: line.description ?? 'purchase',
-            purchasePrice: new Prisma.Decimal(line.purchasePrice.toFixed(2)),
-            sellingPrice: new Prisma.Decimal(line.sellingPrice.toFixed(2)),
-            total: new Prisma.Decimal(line.total.toFixed(2)),
+            purchasePrice: this.roundMoney(line.purchasePrice),
+            sellingPrice: this.roundMoney(line.sellingPrice),
+            total: this.roundMoney(line.total),
           })),
         },
       } as any,
@@ -313,7 +320,7 @@ export class PurchasesService {
         data: {
           purchaseId: purchase.id,
           method: 'CASH',
-          amount: new Prisma.Decimal(dto.subTotal.toFixed(2)),
+          amount: this.roundMoney(dto.subTotal),
           note: 'Initial cash payment',
           ...(dto.registerId
             ? { registerId: dto.registerId, registerAccountId }
@@ -426,7 +433,7 @@ export class PurchasesService {
       );
     }
 
-    const payAmount = new Prisma.Decimal(dto.amount.toFixed(2));
+    const payAmount = this.roundMoney(dto.amount);
     if (payAmount.lte(0)) {
       throw new BadRequestException('Amount must be greater than zero.');
     }
