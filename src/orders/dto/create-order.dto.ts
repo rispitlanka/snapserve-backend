@@ -240,22 +240,16 @@ export class CreateOrderDto {
   remarks?: string;
 
   @ApiPropertyOptional({
-    description: 'Required for delivery and take-away orders',
+    description: 'Optional customer name',
   })
-  @ValidateIf(
-    (dto: CreateOrderDto) =>
-      dto.saleType === MenuType.DELIVERY || dto.saleType === MenuType.TAKE_AWAY,
-  )
+  @IsOptional()
   @IsString()
   customerName?: string;
 
   @ApiPropertyOptional({
-    description: 'Required for delivery and take-away orders',
+    description: 'Optional customer mobile number',
   })
-  @ValidateIf(
-    (dto: CreateOrderDto) =>
-      dto.saleType === MenuType.DELIVERY || dto.saleType === MenuType.TAKE_AWAY,
-  )
+  @IsOptional()
   @IsString()
   customerMobile?: string;
 
