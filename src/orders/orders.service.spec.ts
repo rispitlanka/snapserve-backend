@@ -277,6 +277,98 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
   });
 
+  describe('create - validation', () => {
+    it('should successfully create a TAKE_AWAY order without customerName/customerMobile', async () => {
+      const mockActor = {
+        sub: 'user-123',
+        name: 'Cashier John',
+        role: Role.CASHIER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+
+      const mockDto = {
+        restaurantId: 'rest-123',
+        saleType: MenuType.TAKE_AWAY,
+        paymentStatus: OrderPaymentStatus.PAID,
+        billTotal: 10.0,
+        totalAmount: 10.0,
+        vatAmount: 0.0,
+        serviceChargePercent: 0.0,
+        items: [],
+        payments: [],
+        extraCharges: [],
+      };
+
+      mockPrismaService.register.findUnique.mockResolvedValue({
+        id: 'reg-456',
+        restaurantId: 'rest-123',
+        occupiedBySession: { cashierUserId: 'user-123', endedAt: null },
+      });
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue({ id: 'reg-acc-1' });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'user-123' });
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        loyaltyEnabled: false,
+        loyaltyMargin: 0,
+        loyaltyPercentage: 0,
+      });
+      mockPrismaService.restaurant.update.mockResolvedValue({ invoiceSequence: 101 });
+
+      const createdOrder = {
+        id: 'order-124',
+        invoiceId: 'INV-000101',
+        totalAmount: new Prisma.Decimal('10.00'),
+      };
+      mockPrismaService.order.create.mockResolvedValue(createdOrder);
+      mockPrismaService.orderAuditEvent.create.mockResolvedValue({});
+
+      const result = await service.create(mockActor, mockDto);
+      expect(result.order).toEqual(createdOrder);
+      expect(mockPrismaService.order.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            customerName: null,
+            customerMobile: null,
+          }),
+        }),
+      );
+    });
+
+    it('should throw BadRequestException if deliveryAddress is missing for DELIVERY', async () => {
+      const mockActor = {
+        sub: 'user-123',
+        name: 'Cashier John',
+        role: Role.CASHIER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+
+      const mockDto = {
+        restaurantId: 'rest-123',
+        saleType: MenuType.DELIVERY,
+        paymentStatus: OrderPaymentStatus.PAID,
+        billTotal: 10.0,
+        totalAmount: 10.0,
+        vatAmount: 0.0,
+        serviceChargePercent: 0.0,
+        items: [],
+        payments: [],
+        extraCharges: [],
+      };
+
+      mockPrismaService.register.findUnique.mockResolvedValue({
+        id: 'reg-456',
+        restaurantId: 'rest-123',
+        occupiedBySession: { cashierUserId: 'user-123', endedAt: null },
+      });
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue({ id: 'reg-acc-1' });
+
+      await expect(
+        service.create(mockActor, mockDto),
+      ).rejects.toThrow('deliveryAddress is required for delivery orders.');
+    });
+  });
+
   describe('createPublicOrder', () => {
     it('should throw NotFoundException if restaurant does not exist', async () => {
       mockPrismaService.restaurant.findUnique.mockResolvedValue(null);
