@@ -316,12 +316,112 @@ export class ReportsService {
     };
   }
 
+  private menuSalesOrderFilter(
+    restaurantId: string,
+    dateRange: { gte: Date; lte: Date },
+  ): Prisma.OrderWhereInput {
+    return {
+      restaurantId,
+      orderType: OrderType.SALE,
+      status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+      paymentStatus: {
+        in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+      },
+      invoiceDate: dateRange,
+    };
+  }
+
   async getMenuSalesReport(actor: AuthUser, query: MenuSalesReportQueryDto) {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
+    const categoryId = query.categoryId?.trim() ?? '';
 
+    if (!categoryId) {
+      return this.getMenuSalesCategorySummary(
+        restaurantId,
+        query,
+        dateRange,
+      );
+    }
+
+    return this.getMenuSalesCategoryDetail(
+      restaurantId,
+      query,
+      dateRange,
+      categoryId,
+    );
+  }
+
+  private async getMenuSalesCategorySummary(
+    restaurantId: string,
+    query: MenuSalesReportQueryDto,
+    dateRange: { gte: Date; lte: Date },
+  ) {
+    const categories = await this.prisma.menuCategory.findMany({
+      where: { restaurantId },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { restaurantId },
+      select: { id: true, categoryId: true },
+    });
+    const categoryByMenuItemId = new Map(
+      menuItems.map((item) => [item.id, item.categoryId]),
+    );
+    const menuItemIds = menuItems.map((item) => item.id);
+
+    const orderLines = menuItemIds.length
+      ? await this.prisma.orderLine.findMany({
+          where: {
+            menuItemId: { in: menuItemIds },
+            order: this.menuSalesOrderFilter(restaurantId, dateRange),
+          },
+          select: { quantity: true, menuItemId: true },
+        })
+      : [];
+
+    const qtyByCategory = new Map<string, Prisma.Decimal>();
+    for (const line of orderLines) {
+      const catId = categoryByMenuItemId.get(line.menuItemId);
+      if (!catId) continue;
+      const current = qtyByCategory.get(catId) ?? new Prisma.Decimal(0);
+      qtyByCategory.set(
+        catId,
+        current.add(new Prisma.Decimal(line.quantity.toString())),
+      );
+    }
+
+    const items = categories
+      .map((category) => ({
+        categoryId: category.id,
+        categoryName: category.name,
+        menuItemId: '',
+        menuItemName: '',
+        quantitySold: (qtyByCategory.get(category.id) ?? new Prisma.Decimal(0))
+          .toNumber(),
+        sales: [],
+      }))
+      .filter((item) => item.quantitySold > 0);
+
+    return {
+      categoryId: '',
+      categoryName: 'All Categories',
+      startDate: query.startDate,
+      endDate: query.endDate,
+      items,
+    };
+  }
+
+  private async getMenuSalesCategoryDetail(
+    restaurantId: string,
+    query: MenuSalesReportQueryDto,
+    dateRange: { gte: Date; lte: Date },
+    categoryId: string,
+  ) {
     const category = await this.prisma.menuCategory.findFirst({
-      where: { id: query.categoryId, restaurantId },
+      where: { id: categoryId, restaurantId },
       select: { id: true, name: true },
     });
     if (!category) {
@@ -340,15 +440,7 @@ export class ReportsService {
       ? await this.prisma.orderLine.findMany({
           where: {
             menuItemId: { in: menuItemIds },
-            order: {
-              restaurantId,
-              orderType: OrderType.SALE,
-              status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-              paymentStatus: {
-                in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
-              },
-              invoiceDate: dateRange,
-            },
+            order: this.menuSalesOrderFilter(restaurantId, dateRange),
           },
           include: {
             order: { select: { id: true, invoiceId: true, invoiceDate: true } },
@@ -367,30 +459,32 @@ export class ReportsService {
       }
     }
 
-    const items = menuItems.map((item) => {
-      const lines = linesByMenuItem.get(item.id) ?? [];
-      const quantitySold = lines.reduce(
-        (sum, l) => sum.add(new Prisma.Decimal(l.quantity.toString())),
-        new Prisma.Decimal(0),
-      );
+    const items = menuItems
+      .map((item) => {
+        const lines = linesByMenuItem.get(item.id) ?? [];
+        const quantitySold = lines.reduce(
+          (sum, l) => sum.add(new Prisma.Decimal(l.quantity.toString())),
+          new Prisma.Decimal(0),
+        );
 
-      return {
-        menuItemId: item.id,
-        menuItemName: item.name,
-        categoryId: category.id,
-        categoryName: category.name,
-        quantitySold: quantitySold.toNumber(),
-        sales: lines.map((l) => ({
-          orderId: l.order.id,
-          invoiceId: l.order.invoiceId,
-          invoiceDate: l.order.invoiceDate,
-          variantName: l.variantName,
-          quantity: l.quantity,
-          unitPrice: l.unitPrice,
-          netAmount: l.netAmount,
-        })),
-      };
-    });
+        return {
+          menuItemId: item.id,
+          menuItemName: item.name,
+          categoryId: category.id,
+          categoryName: category.name,
+          quantitySold: quantitySold.toNumber(),
+          sales: lines.map((l) => ({
+            orderId: l.order.id,
+            invoiceId: l.order.invoiceId,
+            invoiceDate: l.order.invoiceDate,
+            variantName: l.variantName,
+            quantity: l.quantity,
+            unitPrice: l.unitPrice,
+            netAmount: l.netAmount,
+          })),
+        };
+      })
+      .filter((item) => item.quantitySold > 0);
 
     return {
       categoryId: category.id,
