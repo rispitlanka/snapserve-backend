@@ -309,42 +309,18 @@ export class OrdersService {
       tableId = dto.tableId ?? null;
       waiterUserId = dto.waiterUserId ?? null;
     } else if (dto.saleType === MenuType.DELIVERY) {
-      const customerName = dto.customerName?.trim();
-      const customerMobile = dto.customerMobile?.trim();
       const address = dto.deliveryAddress?.trim();
-      if (!customerName) {
-        throw new BadRequestException(
-          'customerName is required for delivery orders.',
-        );
-      }
-      if (!customerMobile) {
-        throw new BadRequestException(
-          'customerMobile is required for delivery orders.',
-        );
-      }
       if (!address) {
         throw new BadRequestException(
           'deliveryAddress is required for delivery orders.',
         );
       }
-      deliveryCustomerName = customerName;
-      deliveryCustomerMobile = customerMobile;
+      deliveryCustomerName = dto.customerName?.trim() || null;
+      deliveryCustomerMobile = dto.customerMobile?.trim() || null;
       deliveryAddress = address;
     } else if (dto.saleType === MenuType.TAKE_AWAY) {
-      const customerName = dto.customerName?.trim();
-      const customerMobile = dto.customerMobile?.trim();
-      if (!customerName) {
-        throw new BadRequestException(
-          'customerName is required for take-away orders.',
-        );
-      }
-      if (!customerMobile) {
-        throw new BadRequestException(
-          'customerMobile is required for take-away orders.',
-        );
-      }
-      deliveryCustomerName = customerName;
-      deliveryCustomerMobile = customerMobile;
+      deliveryCustomerName = dto.customerName?.trim() || null;
+      deliveryCustomerMobile = dto.customerMobile?.trim() || null;
     } else if (dto.tableId || dto.waiterUserId) {
       throw new BadRequestException(
         'tableId and waiterUserId are allowed only for dine-in orders.',
@@ -570,8 +546,8 @@ export class OrdersService {
         placedByUserId,
         receivedByUserId,
         customerId: dto.customer?.id,
-        customerName: deliveryCustomerName ?? dto.customer?.name,
-        customerMobile: deliveryCustomerMobile ?? dto.customer?.mobileNumber,
+        customerName: deliveryCustomerName ?? dto.customer?.name ?? null,
+        customerMobile: deliveryCustomerMobile ?? dto.customer?.mobileNumber ?? null,
         ...(deliveryAddress ? { deliveryAddress } : {}),
         loyaltyPointsUsed: pointsUsed,
         loyaltyPointsEarned: pointsEarned,
@@ -1060,8 +1036,8 @@ export class OrdersService {
           placedByUserId,
           receivedByUserId,
           customerId: dto.customer?.id,
-          customerName: deliveryCustomerName ?? dto.customer?.name,
-          customerMobile: deliveryCustomerMobile ?? dto.customer?.mobileNumber,
+          customerName: deliveryCustomerName ?? dto.customer?.name ?? null,
+          customerMobile: deliveryCustomerMobile ?? dto.customer?.mobileNumber ?? null,
           ...(deliveryAddress ? { deliveryAddress } : {}),
           loyaltyPointsUsed: pointsUsed,
           loyaltyPointsEarned: pointsEarned,
