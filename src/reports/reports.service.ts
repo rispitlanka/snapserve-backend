@@ -337,14 +337,10 @@ export class ReportsService {
     const categoryId = query.categoryId?.trim() ?? '';
 
     if (!categoryId) {
-      return this.getMenuSalesCategorySummary(
-        restaurantId,
-        query,
-        dateRange,
-      );
+      return this.getMenuSalesItemsReport(restaurantId, query, dateRange);
     }
 
-    return this.getMenuSalesCategoryDetail(
+    return this.getMenuSalesItemsReport(
       restaurantId,
       query,
       dateRange,
@@ -352,85 +348,34 @@ export class ReportsService {
     );
   }
 
-  private async getMenuSalesCategorySummary(
+  private async getMenuSalesItemsReport(
     restaurantId: string,
     query: MenuSalesReportQueryDto,
     dateRange: { gte: Date; lte: Date },
+    categoryId?: string,
   ) {
-    const categories = await this.prisma.menuCategory.findMany({
-      where: { restaurantId },
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    });
-
-    const menuItems = await this.prisma.menuItem.findMany({
-      where: { restaurantId },
-      select: { id: true, categoryId: true },
-    });
-    const categoryByMenuItemId = new Map(
-      menuItems.map((item) => [item.id, item.categoryId]),
-    );
-    const menuItemIds = menuItems.map((item) => item.id);
-
-    const orderLines = menuItemIds.length
-      ? await this.prisma.orderLine.findMany({
-          where: {
-            menuItemId: { in: menuItemIds },
-            order: this.menuSalesOrderFilter(restaurantId, dateRange),
-          },
-          select: { quantity: true, menuItemId: true },
-        })
-      : [];
-
-    const qtyByCategory = new Map<string, Prisma.Decimal>();
-    for (const line of orderLines) {
-      const catId = categoryByMenuItemId.get(line.menuItemId);
-      if (!catId) continue;
-      const current = qtyByCategory.get(catId) ?? new Prisma.Decimal(0);
-      qtyByCategory.set(
-        catId,
-        current.add(new Prisma.Decimal(line.quantity.toString())),
-      );
-    }
-
-    const items = categories
-      .map((category) => ({
-        categoryId: category.id,
-        categoryName: category.name,
-        menuItemId: '',
-        menuItemName: '',
-        quantitySold: (qtyByCategory.get(category.id) ?? new Prisma.Decimal(0))
-          .toNumber(),
-        sales: [],
-      }))
-      .filter((item) => item.quantitySold > 0);
-
-    return {
-      categoryId: '',
-      categoryName: 'All Categories',
-      startDate: query.startDate,
-      endDate: query.endDate,
-      items,
-    };
-  }
-
-  private async getMenuSalesCategoryDetail(
-    restaurantId: string,
-    query: MenuSalesReportQueryDto,
-    dateRange: { gte: Date; lte: Date },
-    categoryId: string,
-  ) {
-    const category = await this.prisma.menuCategory.findFirst({
-      where: { id: categoryId, restaurantId },
-      select: { id: true, name: true },
-    });
-    if (!category) {
-      throw new NotFoundException('Menu category not found.');
+    let category: { id: string; name: string } | null = null;
+    if (categoryId) {
+      const found = await this.prisma.menuCategory.findFirst({
+        where: { id: categoryId, restaurantId },
+        select: { id: true, name: true },
+      });
+      if (!found) {
+        throw new NotFoundException('Menu category not found.');
+      }
+      category = found;
     }
 
     const menuItems = await this.prisma.menuItem.findMany({
-      where: { restaurantId, categoryId: category.id },
-      select: { id: true, name: true },
+      where: {
+        restaurantId,
+        ...(category ? { categoryId: category.id } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        category: { select: { id: true, name: true } },
+      },
       orderBy: { name: 'asc' },
     });
 
@@ -470,8 +415,8 @@ export class ReportsService {
         return {
           menuItemId: item.id,
           menuItemName: item.name,
-          categoryId: category.id,
-          categoryName: category.name,
+          categoryId: item.category.id,
+          categoryName: item.category.name,
           quantitySold: quantitySold.toNumber(),
           sales: lines.map((l) => ({
             orderId: l.order.id,
@@ -487,8 +432,8 @@ export class ReportsService {
       .filter((item) => item.quantitySold > 0);
 
     return {
-      categoryId: category.id,
-      categoryName: category.name,
+      categoryId: category?.id ?? '',
+      categoryName: category?.name ?? 'All Categories',
       startDate: query.startDate,
       endDate: query.endDate,
       items,

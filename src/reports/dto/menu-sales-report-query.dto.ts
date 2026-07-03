@@ -5,7 +5,7 @@ export class MenuSalesReportQueryDto {
   @ApiPropertyOptional({
     example: 'cl_category_id',
     description:
-      'Menu category ID. When omitted or empty, returns qty sold per category.',
+      'Menu category ID. When omitted or empty, returns all menu items with qty sold.',
   })
   @IsOptional()
   @IsString()
