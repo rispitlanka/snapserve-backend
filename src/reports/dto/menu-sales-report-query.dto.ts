@@ -1,13 +1,15 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsDateString, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsDateString, IsOptional, IsString } from 'class-validator';
 
 export class MenuSalesReportQueryDto {
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: 'cl_category_id',
-    description: 'Menu category ID to report on',
+    description:
+      'Menu category ID. When omitted or empty, returns qty sold per category.',
   })
+  @IsOptional()
   @IsString()
-  categoryId!: string;
+  categoryId?: string;
 
   @ApiProperty({
     example: '2026-06-01',
