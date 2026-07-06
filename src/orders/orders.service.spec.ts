@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { OrdersService } from './orders.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { Role, MenuType, OrderPaymentStatus } from '@prisma/client';
+import { Role, MenuType, OrderPaymentStatus, OrderStatus, InventoryMovementKind } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 
 describe('OrdersService - Variant-Specific Ingredients', () => {
@@ -41,9 +41,20 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     },
     customer: {
       findFirst: jest.fn(),
+      update: jest.fn(),
     },
     diningTable: {
       findFirst: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    orderPayment: {
+      deleteMany: jest.fn(),
+    },
+    orderRefund: {
+      deleteMany: jest.fn(),
+    },
+    customerLoyaltyTransaction: {
+      create: jest.fn(),
     },
     orderAuditEvent: {
       create: jest.fn(),
@@ -483,6 +494,93 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
             },
           },
         },
+      });
+    });
+  });
+
+  describe('voidOrder', () => {
+    it('should successfully void an order, restore inventory/loyalty points, and delete payments/refunds', async () => {
+      const mockActor = {
+        sub: 'user-123',
+        name: 'Cashier John',
+        role: Role.CASHIER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+
+      const mockOrder = {
+        id: 'order-123',
+        restaurantId: 'rest-123',
+        invoiceId: 'INV-0001',
+        status: OrderStatus.OPEN,
+        customerId: 'customer-123',
+        tableId: 'table-123',
+        loyaltyPointsUsed: new Prisma.Decimal('10'),
+        loyaltyPointsEarned: new Prisma.Decimal('5'),
+        inventoryMovements: [
+          {
+            id: 'm-1',
+            inventoryItemId: 'item-1',
+            quantityDelta: new Prisma.Decimal('-2.00'),
+          },
+        ],
+      };
+
+      mockPrismaService.order.findFirst.mockResolvedValue(mockOrder);
+      mockPrismaService.customer.findFirst.mockResolvedValue({
+        id: 'customer-123',
+        loyaltyPoints: new Prisma.Decimal('100'),
+      });
+
+      const updatedOrder = {
+        ...mockOrder,
+        status: OrderStatus.VOIDED,
+        paymentStatus: OrderPaymentStatus.PENDING,
+        returnedAmount: new Prisma.Decimal('0'),
+      };
+      mockPrismaService.order.update.mockResolvedValue(updatedOrder);
+
+      const result = await service.voidOrder(mockActor as any, 'order-123');
+
+      expect(result.status).toBe(OrderStatus.VOIDED);
+      expect(result.paymentStatus).toBe(OrderPaymentStatus.PENDING);
+      
+      // Verify that deleteMany was called for payments and refunds
+      expect(mockPrismaService.orderPayment.deleteMany).toHaveBeenCalledWith({
+        where: { orderId: 'order-123' },
+      });
+      expect(mockPrismaService.orderRefund.deleteMany).toHaveBeenCalledWith({
+        where: { orderId: 'order-123' },
+      });
+
+      // Verify customer updates / transactions
+      expect(mockPrismaService.customerLoyaltyTransaction.create).toHaveBeenCalled();
+      
+      // Verify inventory restores
+      expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
+        where: { id: 'item-1' },
+        data: { currentStock: { increment: new Prisma.Decimal('2') } },
+      });
+      expect(mockPrismaService.inventoryMovement.create).toHaveBeenCalledWith({
+        data: {
+          restaurantId: 'rest-123',
+          inventoryItemId: 'item-1',
+          quantityDelta: new Prisma.Decimal('2'),
+          kind: InventoryMovementKind.VOID_RESTORE,
+          description: 'void restore',
+          orderId: 'order-123',
+        },
+      });
+
+      // Verify order update
+      expect(mockPrismaService.order.update).toHaveBeenCalledWith({
+        where: { id: 'order-123' },
+        data: {
+          status: OrderStatus.VOIDED,
+          paymentStatus: OrderPaymentStatus.PENDING,
+          returnedAmount: new Prisma.Decimal(0),
+        },
+        include: expect.any(Object),
       });
     });
   });
