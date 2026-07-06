@@ -18,6 +18,21 @@ import { DashboardSummaryQueryDto } from './dto/dashboard-summary-query.dto';
 
 @Injectable()
 export class DashboardService {
+  private readonly monthLabels = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
   constructor(private readonly prisma: PrismaService) {}
 
   private requireRestaurant(actor: AuthUser): string {
@@ -73,6 +88,168 @@ export class DashboardService {
     return { gte: start, lte: end };
   }
 
+  private enumerateMonthBuckets(
+    startDate: string,
+    endDate: string,
+  ): Array<{ month: string; label: string; range: { gte: Date; lte: Date } }> {
+    const overall = this.parseDateRange(startDate, endDate);
+    const buckets: Array<{
+      month: string;
+      label: string;
+      range: { gte: Date; lte: Date };
+    }> = [];
+    const cursor = new Date(
+      overall.gte.getFullYear(),
+      overall.gte.getMonth(),
+      1,
+    );
+
+    while (cursor <= overall.lte) {
+      const year = cursor.getFullYear();
+      const monthIndex = cursor.getMonth();
+      const monthStart = new Date(year, monthIndex, 1, 0, 0, 0, 0);
+      const monthEnd = new Date(year, monthIndex + 1, 0, 23, 59, 59, 999);
+      const gte = monthStart < overall.gte ? overall.gte : monthStart;
+      const lte = monthEnd > overall.lte ? overall.lte : monthEnd;
+
+      buckets.push({
+        month: `${year}-${String(monthIndex + 1).padStart(2, '0')}`,
+        label: this.monthLabels[monthIndex],
+        range: { gte, lte },
+      });
+
+      cursor.setMonth(monthIndex + 1);
+    }
+
+    return buckets;
+  }
+
+  private dateWithinRange(
+    date: Date,
+    range: { gte: Date; lte: Date },
+  ): boolean {
+    const time = date.getTime();
+    return time >= range.gte.getTime() && time <= range.lte.getTime();
+  }
+
+  private async buildMonthlyRevenueSeries(
+    restaurantId: string,
+    startDate: string,
+    endDate: string,
+  ) {
+    const dateRange = this.parseDateRange(startDate, endDate);
+    const monthBuckets = this.enumerateMonthBuckets(startDate, endDate);
+
+    const [
+      plOrders,
+      expenses,
+      cashPurchases,
+      creditSettledEvents,
+      purchaseCreditPayments,
+    ] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          restaurantId,
+          orderType: OrderType.SALE,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+          paymentStatus: {
+            in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+          },
+          invoiceDate: dateRange,
+        },
+        select: {
+          invoiceDate: true,
+          totalAmount: true,
+          returnedAmount: true,
+        },
+      }),
+      this.prisma.expense.findMany({
+        where: { restaurantId, expenseDate: dateRange },
+        select: { expenseDate: true, amount: true },
+      }),
+      this.prisma.purchase.findMany({
+        where: {
+          restaurantId,
+          receiveDate: dateRange,
+          paymentMethod: PurchasePaymentMethod.CASH,
+        },
+        select: { receiveDate: true, subTotal: true },
+      }),
+      this.prisma.orderAuditEvent.findMany({
+        where: {
+          restaurantId,
+          eventType: OrderAuditEventType.CREDIT_SETTLED,
+          createdAt: dateRange,
+        },
+        select: { createdAt: true, payload: true },
+      }),
+      this.prisma.purchasePayment.findMany({
+        where: {
+          createdAt: dateRange,
+          purchase: {
+            restaurantId,
+            paymentMethod: PurchasePaymentMethod.CREDIT,
+          },
+        },
+        select: { createdAt: true, amount: true },
+      }),
+    ]);
+
+    return monthBuckets.map(({ month, label, range }) => {
+      const plTotalSales = plOrders
+        .filter((order) => this.dateWithinRange(order.invoiceDate, range))
+        .reduce((sum, order) => {
+          const sales = new Prisma.Decimal(order.totalAmount.toString()).sub(
+            new Prisma.Decimal(order.returnedAmount.toString()),
+          );
+          return sum.add(sales);
+        }, new Prisma.Decimal(0));
+
+      const totalExpenses = expenses
+        .filter((expense) => this.dateWithinRange(expense.expenseDate, range))
+        .reduce(
+          (sum, expense) =>
+            sum.add(new Prisma.Decimal(expense.amount.toString())),
+          new Prisma.Decimal(0),
+        );
+
+      const cashPurchasesTotal = cashPurchases
+        .filter((purchase) => this.dateWithinRange(purchase.receiveDate, range))
+        .reduce(
+          (sum, purchase) =>
+            sum.add(new Prisma.Decimal(purchase.subTotal.toString())),
+          new Prisma.Decimal(0),
+        );
+
+      const creditSettlement = creditSettledEvents
+        .filter((event) => this.dateWithinRange(event.createdAt, range))
+        .reduce((sum, event) => {
+          const payload = event.payload as { amount?: number } | null;
+          return sum.add(new Prisma.Decimal(payload?.amount ?? 0));
+        }, new Prisma.Decimal(0));
+
+      const purchaseCreditSettlement = purchaseCreditPayments
+        .filter((payment) => this.dateWithinRange(payment.createdAt, range))
+        .reduce(
+          (sum, payment) =>
+            sum.add(new Prisma.Decimal(payment.amount.toString())),
+          new Prisma.Decimal(0),
+        );
+
+      const revenue = plTotalSales
+        .add(creditSettlement)
+        .sub(totalExpenses)
+        .sub(cashPurchasesTotal)
+        .sub(purchaseCreditSettlement);
+
+      return {
+        month,
+        label,
+        revenue: this.decimalToNumber(revenue),
+      };
+    });
+  }
+
   async getSummary(actor: AuthUser, query: DashboardSummaryQueryDto) {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
@@ -86,6 +263,7 @@ export class DashboardService {
       cashPurchasesAgg,
       creditSettledEvents,
       purchaseCreditSettlementAgg,
+      monthlyRevenueSeries,
     ] = await Promise.all([
         this.prisma.order.aggregate({
           where: {
@@ -156,6 +334,11 @@ export class DashboardService {
           },
           _sum: { amount: true },
         }),
+        this.buildMonthlyRevenueSeries(
+          restaurantId,
+          query.startDate,
+          query.endDate,
+        ),
       ]);
 
     const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
@@ -197,6 +380,7 @@ export class DashboardService {
         totalCreditFutureSettlement,
       ),
       netProfit: this.decimalToNumber(netProfit),
+      monthlyRevenueSeries,
     };
   }
 
