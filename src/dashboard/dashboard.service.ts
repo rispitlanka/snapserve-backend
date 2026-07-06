@@ -4,11 +4,13 @@ import {
   Injectable,
 } from '@nestjs/common';
 import {
+  OrderAuditEventType,
   OrderPayMethod,
   OrderPaymentStatus,
   OrderStatus,
   OrderType,
   Prisma,
+  PurchasePaymentMethod,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
@@ -75,8 +77,16 @@ export class DashboardService {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
-    const [salesAgg, expensesAgg, purchasesAgg, creditOrders] =
-      await Promise.all([
+    const [
+      salesAgg,
+      expensesAgg,
+      purchasesAgg,
+      creditOrders,
+      plSalesAgg,
+      cashPurchasesAgg,
+      creditSettledEvents,
+      purchaseCreditSettlementAgg,
+    ] = await Promise.all([
         this.prisma.order.aggregate({
           where: {
             restaurantId,
@@ -108,6 +118,44 @@ export class DashboardService {
             payments: { select: { amount: true } },
           },
         }),
+        this.prisma.order.aggregate({
+          where: {
+            restaurantId,
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+            paymentStatus: {
+              in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+            },
+            invoiceDate: dateRange,
+          },
+          _sum: { totalAmount: true, returnedAmount: true },
+        }),
+        this.prisma.purchase.aggregate({
+          where: {
+            restaurantId,
+            receiveDate: dateRange,
+            paymentMethod: PurchasePaymentMethod.CASH,
+          },
+          _sum: { subTotal: true },
+        }),
+        this.prisma.orderAuditEvent.findMany({
+          where: {
+            restaurantId,
+            eventType: OrderAuditEventType.CREDIT_SETTLED,
+            createdAt: dateRange,
+          },
+          select: { payload: true },
+        }),
+        this.prisma.purchasePayment.aggregate({
+          where: {
+            createdAt: dateRange,
+            purchase: {
+              restaurantId,
+              paymentMethod: PurchasePaymentMethod.CREDIT,
+            },
+          },
+          _sum: { amount: true },
+        }),
       ]);
 
     const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
@@ -119,6 +167,26 @@ export class DashboardService {
       new Prisma.Decimal(0),
     );
 
+    const plGrossSales = new Prisma.Decimal(plSalesAgg._sum.totalAmount ?? 0);
+    const plTotalRefunds = new Prisma.Decimal(
+      plSalesAgg._sum.returnedAmount ?? 0,
+    );
+    const plTotalSales = plGrossSales.sub(plTotalRefunds);
+    const totalExpenses = new Prisma.Decimal(expensesAgg._sum.amount ?? 0);
+    const cashPurchases = new Prisma.Decimal(cashPurchasesAgg._sum.subTotal ?? 0);
+    const creditSettlement = creditSettledEvents.reduce((sum, event) => {
+      const payload = event.payload as { amount?: number } | null;
+      return sum.add(new Prisma.Decimal(payload?.amount ?? 0));
+    }, new Prisma.Decimal(0));
+    const purchaseCreditSettlement = new Prisma.Decimal(
+      purchaseCreditSettlementAgg._sum.amount ?? 0,
+    );
+    const netProfit = plTotalSales
+      .add(creditSettlement)
+      .sub(totalExpenses)
+      .sub(cashPurchases)
+      .sub(purchaseCreditSettlement);
+
     return {
       startDate: query.startDate,
       endDate: query.endDate,
@@ -128,6 +196,7 @@ export class DashboardService {
       totalCreditFutureSettlement: this.decimalToNumber(
         totalCreditFutureSettlement,
       ),
+      netProfit: this.decimalToNumber(netProfit),
     };
   }
 
