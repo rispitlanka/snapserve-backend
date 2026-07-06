@@ -77,7 +77,7 @@ export class ReportsController {
   @ApiOperation({
     summary: 'Get profit and loss summary for a date range',
     description:
-      'Returns Total Sales, Credit Settlement, Total Purchases, Total Expenses, and Net Profit for the given date range (inclusive).',
+      'Returns Total Sales, Credit Settlement, Purchase Credit Settlement, Total Purchases (cash/register only), Total Expenses, and Net Profit for the given date range (inclusive).',
   })
   @Get('profit-and-loss')
   getProfitAndLossReport(

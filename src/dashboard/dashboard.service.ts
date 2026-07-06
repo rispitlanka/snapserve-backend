@@ -168,6 +168,7 @@ export class DashboardService {
             order: {
               restaurantId,
               invoiceDate: { lt: dateRange.gte },
+              status: { not: OrderStatus.VOIDED },
             },
           },
           select: { method: true, amount: true },
