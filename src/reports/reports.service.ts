@@ -12,6 +12,7 @@ import {
   OrderStatus,
   OrderType,
   Prisma,
+  PurchasePaymentMethod,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
@@ -515,8 +516,13 @@ export class ReportsService {
     const restaurantId = this.requireRestaurant(actor);
     const dateRange = this.parseDateRange(query.startDate, query.endDate);
 
-    const [salesAgg, expensesAgg, purchasesAgg, creditSettledEvents] =
-      await Promise.all([
+    const [
+      salesAgg,
+      expensesAgg,
+      purchasesAgg,
+      creditSettledEvents,
+      purchaseCreditSettlementAgg,
+    ] = await Promise.all([
         this.prisma.order.aggregate({
           where: {
             restaurantId,
@@ -534,7 +540,11 @@ export class ReportsService {
           _sum: { amount: true },
         }),
         this.prisma.purchase.aggregate({
-          where: { restaurantId, receiveDate: dateRange },
+          where: {
+            restaurantId,
+            receiveDate: dateRange,
+            paymentMethod: PurchasePaymentMethod.CASH,
+          },
           _sum: { subTotal: true },
         }),
         this.prisma.orderAuditEvent.findMany({
@@ -544,6 +554,16 @@ export class ReportsService {
             createdAt: dateRange,
           },
           select: { payload: true },
+        }),
+        this.prisma.purchasePayment.aggregate({
+          where: {
+            createdAt: dateRange,
+            purchase: {
+              restaurantId,
+              paymentMethod: PurchasePaymentMethod.CREDIT,
+            },
+          },
+          _sum: { amount: true },
         }),
       ]);
 
@@ -559,16 +579,22 @@ export class ReportsService {
       return sum.add(new Prisma.Decimal(payload?.amount ?? 0));
     }, new Prisma.Decimal(0));
 
+    const purchaseCreditSettlement = new Prisma.Decimal(
+      purchaseCreditSettlementAgg._sum.amount ?? 0,
+    );
+
     const netProfit = totalSales
       .add(creditSettlement)
       .sub(totalExpenses)
-      .sub(totalPurchases);
+      .sub(totalPurchases)
+      .sub(purchaseCreditSettlement);
 
     return {
       startDate: query.startDate,
       endDate: query.endDate,
       totalSales: this.decimalToNumber(totalSales),
       creditSettlement: this.decimalToNumber(creditSettlement),
+      purchaseCreditSettlement: this.decimalToNumber(purchaseCreditSettlement),
       totalPurchases: this.decimalToNumber(totalPurchases),
       totalExpenses: this.decimalToNumber(totalExpenses),
       netProfit: this.decimalToNumber(netProfit),

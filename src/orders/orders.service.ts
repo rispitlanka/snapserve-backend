@@ -1128,7 +1128,18 @@ export class OrdersService {
       );
     }
 
-    if (tableId && tableId !== oldOrder.tableId) {
+    if (oldOrder.tableId) {
+      if (!shouldOpenBill || tableId !== oldOrder.tableId || dto.saleType !== MenuType.DINEIN) {
+        ops.push(
+          this.releaseTableForOrderOp(
+            oldOrder.tableId,
+            orderId,
+          ) as unknown as Prisma.PrismaPromise<unknown>,
+        );
+      }
+    }
+
+    if (shouldOpenBill && tableId && (tableId !== oldOrder.tableId || oldOrder.status !== OrderStatus.OPEN)) {
       ops.push(
         this.lockTableForOrderOp(
           tableId,
@@ -1333,6 +1344,7 @@ export class OrdersService {
             order: {
               restaurantId,
               invoiceDate: { lt: start },
+              status: { not: OrderStatus.VOIDED },
               ...registerFilter,
             },
           },
@@ -1478,9 +1490,24 @@ export class OrdersService {
       );
     }
     voidOps.push(
+      this.prisma.orderPayment.deleteMany({
+        where: { orderId },
+      }),
+    );
+    voidOps.push(
+      this.prisma.orderRefund.deleteMany({
+        where: { orderId },
+      }),
+    );
+    const orderUpdateIndex = voidOps.length;
+    voidOps.push(
       this.prisma.order.update({
         where: { id: orderId },
-        data: { status: OrderStatus.VOIDED },
+        data: {
+          status: OrderStatus.VOIDED,
+          paymentStatus: OrderPaymentStatus.PENDING,
+          returnedAmount: new Prisma.Decimal(0),
+        },
         include: this.orderInclude,
       }),
     );
@@ -1497,7 +1524,7 @@ export class OrdersService {
     );
 
     const results = await this.prisma.$transaction(voidOps);
-    return results[results.length - 1] as Awaited<
+    return results[orderUpdateIndex] as Awaited<
       ReturnType<typeof this.prisma.order.update>
     >;
   }

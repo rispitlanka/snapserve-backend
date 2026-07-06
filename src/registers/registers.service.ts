@@ -154,11 +154,21 @@ export class RegistersService {
           },
         }),
         this.prisma.orderPayment.findMany({
-          where: { registerAccountId: account.id },
+          where: {
+            registerAccountId: account.id,
+            order: {
+              status: { not: OrderStatus.VOIDED },
+            },
+          },
           select: { method: true, amount: true },
         }),
         this.prisma.orderRefund.findMany({
-          where: { registerAccountId: account.id },
+          where: {
+            registerAccountId: account.id,
+            order: {
+              status: { not: OrderStatus.VOIDED },
+            },
+          },
           select: { method: true, amount: true },
         }),
       ]);
@@ -441,7 +451,12 @@ export class RegistersService {
         },
       }),
       this.prisma.orderPayment.findMany({
-        where: { registerAccountId: account.id },
+        where: {
+          registerAccountId: account.id,
+          order: {
+            status: { not: OrderStatus.VOIDED },
+          },
+        },
         select: {
           method: true,
           amount: true,
@@ -449,7 +464,12 @@ export class RegistersService {
         },
       }),
       this.prisma.orderRefund.findMany({
-        where: { registerAccountId: account.id },
+        where: {
+          registerAccountId: account.id,
+          order: {
+            status: { not: OrderStatus.VOIDED },
+          },
+        },
         select: { method: true, amount: true },
       }),
       this.prisma.registerCashMovement.findMany({
