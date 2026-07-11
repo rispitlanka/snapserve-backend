@@ -61,8 +61,14 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     },
     publicOrder: {
       create: jest.fn(),
+      updateMany: jest.fn(),
     },
-    $transaction: jest.fn((promises) => Promise.all(promises)),
+    $transaction: jest.fn((arg) => {
+      if (typeof arg === 'function') {
+        return arg(mockPrismaService);
+      }
+      return Promise.all(arg);
+    }),
   };
 
   beforeEach(async () => {
