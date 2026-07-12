@@ -91,6 +91,13 @@ export class RegistersService {
       throw new NotFoundException('No open account found for this register.');
     }
 
+    if (pendingOnly) {
+      return this.ordersService.listPendingByRegisterId(
+        actor.registerId,
+        restaurantId,
+      );
+    }
+
     return this.ordersService.listByAccountId(
       account.id,
       restaurantId,
