@@ -1248,6 +1248,21 @@ export class OrdersService {
     return sales.map(this.mapSaleRow.bind(this));
   }
 
+  async listPendingByRegisterId(registerId: string, restaurantId: string) {
+    const sales = await this.prisma.order.findMany({
+      where: {
+        registerId,
+        restaurantId,
+        paymentStatus: OrderPaymentStatus.PENDING,
+        status: { not: OrderStatus.VOIDED },
+        orderType: OrderType.SALE,
+      },
+      include: this.orderInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    return sales.map(this.mapSaleRow.bind(this));
+  }
+
   async getById(actor: AuthUser, orderId: string) {
     const restaurantId = this.requireRestaurant(actor);
     const order = await this.prisma.order.findFirst({
