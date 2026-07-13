@@ -231,12 +231,24 @@ export class PettyCashService {
         registerId,
         ...(sessionScope === 'current' ? { sessionId } : {}),
       },
+      include: {
+        session: { select: { endedAt: true } },
+      },
       orderBy: { date: 'asc' },
+    });
+
+    const mappedEntries = entries.map((e: any) => {
+      const entryIsRegisterClosed = e.session ? e.session.endedAt !== null : false;
+      const { session, ...rest } = e;
+      return {
+        ...rest,
+        isRegisterClosed: entryIsRegisterClosed,
+      };
     });
 
     return {
       isRegisterClosed: !openAccount,
-      entries,
+      entries: mappedEntries,
     };
   }
 

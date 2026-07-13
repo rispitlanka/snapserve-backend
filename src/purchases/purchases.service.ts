@@ -389,7 +389,12 @@ export class PurchasesService {
           supplier: true,
           restaurantAdmin: { select: { id: true, name: true } },
           items: true,
-          payments: { orderBy: { createdAt: 'asc' } },
+          payments: {
+            include: {
+              registerAccount: { select: { closedAt: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
         },
         orderBy: { receiveDate: 'desc' },
       })
@@ -399,12 +404,26 @@ export class PurchasesService {
           const outstanding = new Prisma.Decimal(p.subTotal.toString()).sub(
             paidTotal,
           );
+
+          // Check if register accounts associated with cash payments are closed.
+          const cashPayments = p.payments.filter((pay) => pay.method === 'CASH');
+          const isPurchaseRegisterClosed =
+            cashPayments.length > 0 &&
+            cashPayments.some(
+              (pay) => pay.registerAccount && pay.registerAccount.closedAt !== null,
+            );
+
+          // Remove registerAccount from the returned payment objects to keep payload identical to database schema
+          const cleanedPayments = p.payments.map(({ registerAccount, ...payRest }: any) => payRest);
+
           return {
             ...p,
+            payments: cleanedPayments,
             paidTotal,
             outstanding: outstanding.lt(0)
               ? new Prisma.Decimal(0)
               : outstanding,
+            isRegisterClosed: isPurchaseRegisterClosed,
           };
         }),
       );
