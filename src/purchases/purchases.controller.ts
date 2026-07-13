@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -35,8 +36,11 @@ export class PurchasesController {
 
   @ApiOperation({ summary: 'List all purchases for this restaurant' })
   @Get()
-  list(@CurrentUser() actor: AuthUser) {
-    return this.purchasesService.list(actor);
+  list(
+    @CurrentUser() actor: AuthUser,
+    @Query('registerId') registerId?: string,
+  ) {
+    return this.purchasesService.list(actor, registerId);
   }
 
   @ApiOperation({
