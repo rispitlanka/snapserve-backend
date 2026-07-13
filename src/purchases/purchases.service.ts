@@ -369,9 +369,20 @@ export class PurchasesService {
     return purchase;
   }
 
-  list(actor: AuthUser) {
+  async list(actor: AuthUser, registerId?: string) {
     const restaurantId = this.requireRestaurant(actor);
-    return this.prisma.purchase
+
+    let isRegisterClosed = false;
+    const targetRegisterId = registerId || actor.registerId;
+    if (targetRegisterId) {
+      const openAccount = await this.prisma.registerAccount.findFirst({
+        where: { registerId: targetRegisterId, restaurantId, closedAt: null },
+        select: { id: true },
+      });
+      isRegisterClosed = !openAccount;
+    }
+
+    const purchases = await this.prisma.purchase
       .findMany({
         where: { restaurantId },
         include: {
@@ -397,6 +408,11 @@ export class PurchasesService {
           };
         }),
       );
+
+    return {
+      isRegisterClosed,
+      purchases,
+    };
   }
 
   async settleCredit(
