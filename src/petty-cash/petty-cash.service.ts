@@ -220,7 +220,12 @@ export class PettyCashService {
       sessionId = session.id;
     }
 
-    return (this.prisma as any).pettyCashEntry.findMany({
+    const openAccount = await this.prisma.registerAccount.findFirst({
+      where: { registerId, restaurantId, closedAt: null },
+      select: { id: true },
+    });
+
+    const entries = await (this.prisma as any).pettyCashEntry.findMany({
       where: {
         restaurantId,
         registerId,
@@ -228,6 +233,11 @@ export class PettyCashService {
       },
       orderBy: { date: 'asc' },
     });
+
+    return {
+      isRegisterClosed: !openAccount,
+      entries,
+    };
   }
 
   async updateEntry(
