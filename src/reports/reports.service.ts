@@ -22,6 +22,7 @@ import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { ProfitLossReportQueryDto } from './dto/profit-loss-report-query.dto';
 import { PurchaseReportQueryDto } from './dto/purchase-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
+import { ClosedRegistersReportQueryDto } from './dto/closed-registers-report-query.dto';
 
 @Injectable()
 export class ReportsService {
@@ -646,5 +647,237 @@ export class ReportsService {
       overallTotalAmount: this.decimalToNumber(overallTotalAmount),
       items,
     };
+  }
+
+  async getClosedRegistersReport(
+    actor: AuthUser,
+    query: ClosedRegistersReportQueryDto,
+  ) {
+    const restaurantId = this.requireRestaurant(actor);
+
+    const whereClause: Prisma.RegisterAccountWhereInput = {
+      restaurantId,
+      closedAt: { not: null },
+    };
+
+    if (query.registerId) {
+      whereClause.registerId = query.registerId;
+    }
+
+    if (query.startDate && query.endDate) {
+      const dateRange = this.parseDateRange(query.startDate, query.endDate);
+      whereClause.closedAt = {
+        gte: dateRange.gte,
+        lte: dateRange.lte,
+      };
+    } else if (query.startDate || query.endDate) {
+      throw new BadRequestException(
+        'Both startDate and endDate must be provided to filter by date.',
+      );
+    }
+
+    const accounts = await this.prisma.registerAccount.findMany({
+      where: whereClause,
+      include: {
+        register: { select: { name: true } },
+        openedBy: { select: { name: true } },
+        closedBy: { select: { name: true } },
+        orders: {
+          where: {
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+          },
+          select: {
+            totalAmount: true,
+            returnedAmount: true,
+            paymentStatus: true,
+            payments: { select: { method: true, amount: true } },
+          },
+        },
+        payments: {
+          where: {
+            order: { status: { not: OrderStatus.VOIDED } },
+          },
+          select: {
+            method: true,
+            amount: true,
+            order: { select: { invoiceDate: true } },
+          },
+        },
+        refunds: {
+          where: {
+            order: { status: { not: OrderStatus.VOIDED } },
+          },
+          select: {
+            method: true,
+            amount: true,
+          },
+        },
+        cashMovements: {
+          select: {
+            type: true,
+            amount: true,
+          },
+        },
+        expenses: {
+          select: {
+            amount: true,
+          },
+        },
+        purchasePayments: {
+          select: {
+            amount: true,
+          },
+        },
+      },
+      orderBy: { closedAt: 'desc' },
+    });
+
+    if (accounts.length === 0) {
+      return [];
+    }
+
+    const openedAts = accounts.map((a) => a.openedAt.getTime());
+    const closedAts = accounts.map(
+      (a) => a.closedAt?.getTime() || Date.now(),
+    );
+    const minOpenedAt = new Date(Math.min(...openedAts));
+    const maxClosedAt = new Date(Math.max(...closedAts));
+
+    const pettyCashEntries = await this.prisma.pettyCashEntry.findMany({
+      where: {
+        restaurantId,
+        type: 'REIMBURSEMENT',
+        createdAt: {
+          gte: minOpenedAt,
+          lte: maxClosedAt,
+        },
+      },
+      select: {
+        registerId: true,
+        amount: true,
+        createdAt: true,
+      },
+    });
+
+    return accounts.map((account) => {
+      let cashPayment = new Prisma.Decimal(0);
+      let cardPayment = new Prisma.Decimal(0);
+      let bankTransfer = new Prisma.Decimal(0);
+      let paymentReceived = new Prisma.Decimal(0);
+      let totalRefunds = new Prisma.Decimal(0);
+      let creditSales = new Prisma.Decimal(0);
+      let creditSettlement = new Prisma.Decimal(0);
+      let creditSettlementCash = new Prisma.Decimal(0);
+
+      let cashInTotal = new Prisma.Decimal(0);
+      let cashOutTotal = new Prisma.Decimal(0);
+      let totalExpenses = new Prisma.Decimal(0);
+      let totalPurchases = new Prisma.Decimal(0);
+      let pettyCashReimbursement = new Prisma.Decimal(0);
+
+      for (const order of account.orders) {
+        if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
+          const paid = order.payments.reduce(
+            (s, p) => s.add(new Prisma.Decimal(p.amount.toString())),
+            new Prisma.Decimal(0),
+          );
+          const outstanding = new Prisma.Decimal(order.totalAmount.toString())
+            .sub(new Prisma.Decimal(order.returnedAmount.toString()))
+            .sub(paid);
+          creditSales = creditSales.add(
+            outstanding.lt(0) ? new Prisma.Decimal(0) : outstanding,
+          );
+        }
+      }
+
+      for (const payment of account.payments) {
+        const amount = new Prisma.Decimal(payment.amount.toString());
+        paymentReceived = paymentReceived.add(amount);
+        if (payment.method === OrderPayMethod.CASH) {
+          cashPayment = cashPayment.add(amount);
+        } else if (payment.method === OrderPayMethod.CARD) {
+          cardPayment = cardPayment.add(amount);
+        } else if (payment.method === OrderPayMethod.BANK) {
+          bankTransfer = bankTransfer.add(amount);
+        }
+
+        if (payment.order && payment.order.invoiceDate < account.openedAt) {
+          creditSettlement = creditSettlement.add(amount);
+          if (payment.method === OrderPayMethod.CASH) {
+            creditSettlementCash = creditSettlementCash.add(amount);
+          }
+        }
+      }
+
+      for (const refund of account.refunds) {
+        const amount = new Prisma.Decimal(refund.amount.toString());
+        totalRefunds = totalRefunds.add(amount);
+        if (refund.method === OrderPayMethod.CASH) {
+          cashPayment = cashPayment.sub(amount);
+        } else if (refund.method === OrderPayMethod.CARD) {
+          cardPayment = cardPayment.sub(amount);
+        } else if (refund.method === OrderPayMethod.BANK) {
+          bankTransfer = bankTransfer.sub(amount);
+        }
+      }
+
+      for (const mov of account.cashMovements || []) {
+        const amount = new Prisma.Decimal(mov.amount.toString());
+        if (mov.type === 'CASH_IN') cashInTotal = cashInTotal.add(amount);
+        if (mov.type === 'CASH_OUT') cashOutTotal = cashOutTotal.add(amount);
+      }
+
+      for (const exp of account.expenses || []) {
+        totalExpenses = totalExpenses.add(
+          new Prisma.Decimal(exp.amount.toString()),
+        );
+      }
+
+      for (const pur of account.purchasePayments || []) {
+        totalPurchases = totalPurchases.add(
+          new Prisma.Decimal(pur.amount.toString()),
+        );
+      }
+
+      const accountPettyCash = pettyCashEntries.filter(
+        (pc) =>
+          pc.registerId === account.registerId &&
+          pc.createdAt >= account.openedAt &&
+          pc.createdAt <= (account.closedAt || new Date()),
+      );
+
+      for (const pc of accountPettyCash || []) {
+        pettyCashReimbursement = pettyCashReimbursement.add(
+          new Prisma.Decimal(pc.amount.toString()),
+        );
+      }
+
+      const openingBalance = new Prisma.Decimal(
+        account.openingBalance.toString(),
+      );
+
+      // Subtract creditSettlementCash from cashPayment so it only represents standard cash sales in the UI
+      cashPayment = cashPayment.sub(creditSettlementCash);
+
+      return {
+        id: account.id,
+        registerId: account.registerId,
+        registerName: account.register.name,
+        openedAt: account.openedAt,
+        closedAt: account.closedAt,
+        openedByName: account.openedBy.name,
+        closedByName: account.closedBy?.name ?? null,
+        openingBalance: this.decimalToNumber(openingBalance),
+        totalCashSales: this.decimalToNumber(cashPayment),
+        creditSettlementCash: this.decimalToNumber(creditSettlementCash),
+        cashIn: this.decimalToNumber(cashInTotal),
+        totalCashPurchases: this.decimalToNumber(totalPurchases),
+        totalCashExpenses: this.decimalToNumber(totalExpenses),
+        pettyCash: this.decimalToNumber(pettyCashReimbursement),
+        cashOut: this.decimalToNumber(cashOutTotal),
+        closingBalance: this.decimalToNumber(account.closingBalance),
+      };
+    });
   }
 }
