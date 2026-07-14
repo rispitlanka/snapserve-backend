@@ -12,6 +12,7 @@ import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { ProfitLossReportQueryDto } from './dto/profit-loss-report-query.dto';
 import { PurchaseReportQueryDto } from './dto/purchase-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
+import { ClosedRegistersReportQueryDto } from './dto/closed-registers-report-query.dto';
 import { ReportsService } from './reports.service';
 
 @ApiTags('Reports')
@@ -98,5 +99,18 @@ export class ReportsController {
     @Query() query: PurchaseReportQueryDto,
   ) {
     return this.reportsService.getPurchaseReport(actor, query);
+  }
+
+  @ApiOperation({
+    summary: 'Get closed registers account report',
+    description:
+      'Returns financial summaries for all closed register accounts, optionally filtered by register and date range.',
+  })
+  @Get('closed-registers')
+  getClosedRegistersReport(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: ClosedRegistersReportQueryDto,
+  ) {
+    return this.reportsService.getClosedRegistersReport(actor, query);
   }
 }
