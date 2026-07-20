@@ -6,6 +6,7 @@ import { AppService } from './app.service';
 import { AdminModule } from './admin/admin.module';
 import { AssetManagementModule } from './asset-management/asset-management.module';
 import { AuthModule } from './auth/auth.module';
+import { CashierNotesModule } from './cashier-notes/cashier-notes.module';
 import { CustomersModule } from './customers/customers.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ExpensesModule } from './expenses/expenses.module';
@@ -33,6 +34,7 @@ import { UsersModule } from './users/users.module';
     RestaurantsModule,
     UsersModule,
     CustomersModule,
+    CashierNotesModule,
     SuppliersModule,
     InventoryModule,
     MenuModule,
