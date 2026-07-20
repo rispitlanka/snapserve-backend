@@ -82,6 +82,7 @@ model Restaurant {
   updatedAt                  DateTime                     @updatedAt
   registerCashMovements      RegisterCashMovement[]
   publicOrders               PublicOrder[]
+  cashierNotes               CashierNote[]
   brandColor                 String?
   imagePreviewOnPosScreen    Boolean                      @default(true)
   serviceChargeEnabled       Boolean                      @default(false)
@@ -176,10 +177,26 @@ model User {
   pettyCashOpenings      PettyCashOpening[]
   pettyCashEntries       PettyCashEntry[]
   registerCashMovements  RegisterCashMovement[]
+  cashierNotes           CashierNote[]
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
 
   @@unique([restaurantId, name])
+}
+
+model CashierNote {
+  id              String     @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  createdBy       User       @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+  title           String?
+  content         String
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([createdByUserId, createdAt])
+  @@index([restaurantId, createdByUserId])
 }
 
 model RefreshSession {
