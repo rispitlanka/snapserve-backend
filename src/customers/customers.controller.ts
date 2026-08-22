@@ -24,7 +24,7 @@ export class CustomersController {
   }
 
   @ApiOperation({ summary: 'List customers (cashier or restaurant admin)' })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get()
   list(@CurrentUser() actor: AuthUser) {
     return this.customersService.list(actor);

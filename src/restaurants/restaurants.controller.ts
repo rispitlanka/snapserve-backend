@@ -159,7 +159,7 @@ export class RestaurantsController {
   @ApiOperation({
     summary: 'Get current restaurant details (restaurant admin and cashier)',
   })
-  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('me')
   getMe(@CurrentUser() actor: AuthUser) {
     return this.restaurantsService.getMe(actor);
@@ -199,7 +199,7 @@ export class RestaurantsController {
     summary:
       'Get print settings for the current restaurant by type (restaurant admin and cashier)',
   })
-  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('me/print-settings/:type')
   getPrintSettings(
     @CurrentUser() actor: AuthUser,
@@ -296,7 +296,7 @@ export class RestaurantsController {
     summary: 'Get KOT or Bill print template (restaurant admin and cashier)',
     description: 'Returns the saved HTML template for the given type.',
   })
-  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('me/templates/:type')
   getTemplate(@CurrentUser() actor: AuthUser, @Param('type') typeRaw: string) {
     const type = typeRaw?.toUpperCase() as PrintTemplateType;

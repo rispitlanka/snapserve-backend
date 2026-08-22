@@ -11,6 +11,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
   const mockPrismaService = {
     register: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
     },
     registerAccount: {
       findFirst: jest.fn(),
@@ -42,6 +43,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     customer: {
       findFirst: jest.fn(),
       update: jest.fn(),
+      upsert: jest.fn(),
     },
     diningTable: {
       findFirst: jest.fn(),
@@ -383,6 +385,109 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       await expect(
         service.create(mockActor, mockDto),
       ).rejects.toThrow('deliveryAddress is required for delivery orders.');
+    });
+  });
+
+  describe('createWaiterOrder', () => {
+    const waiterActor = {
+      sub: 'waiter-1',
+      role: Role.WAITER,
+      restaurantId: 'rest-123',
+      registerId: 'reg-456',
+    };
+
+    const waiterDto = {
+      saleType: MenuType.TAKE_AWAY,
+      customerName: 'Alice',
+      customerMobile: '0771234567',
+      totalAmount: 10,
+      items: [
+        {
+          id: 'menu-item-1',
+          name: 'Tea',
+          price: 10,
+          quantity: 1,
+        },
+      ],
+    };
+
+    it('should reject non-waiter actors', async () => {
+      await expect(
+        service.createWaiterOrder(
+          { ...waiterActor, role: Role.CASHIER },
+          waiterDto,
+        ),
+      ).rejects.toThrow('Only waiters can place waiter orders.');
+    });
+
+    it('should require customer name and mobile', async () => {
+      await expect(
+        service.createWaiterOrder(waiterActor, {
+          ...waiterDto,
+          customerName: '  ',
+        }),
+      ).rejects.toThrow('Customer name and mobile number are required.');
+    });
+
+    it('should create a pending order routed to the selected register', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        serviceChargeEnabled: false,
+        serviceChargeType: 'PERCENTAGE',
+        serviceChargeValue: 0,
+        loyaltyEnabled: false,
+        loyaltyMargin: 0,
+        loyaltyPercentage: 0,
+      });
+      mockPrismaService.customer.upsert.mockResolvedValue({
+        id: 'cust-1',
+        name: 'Alice',
+        mobileNumber: '0771234567',
+      });
+      mockPrismaService.customer.findFirst.mockResolvedValue({
+        id: 'cust-1',
+        loyaltyPoints: new Prisma.Decimal(0),
+      });
+      mockPrismaService.register.findFirst.mockResolvedValue({
+        id: 'reg-456',
+      });
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+        id: 'reg-acc-1',
+      });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'waiter-1' });
+      mockPrismaService.restaurant.update.mockResolvedValue({
+        invoiceSequence: 12,
+      });
+      mockPrismaService.menuItem.findFirst.mockResolvedValue({
+        id: 'menu-item-1',
+        ingredients: [],
+        variants: [],
+      });
+      mockPrismaService.inventoryItem.findMany.mockResolvedValue([]);
+      const createdOrder = {
+        id: 'order-w1',
+        paymentStatus: OrderPaymentStatus.PENDING,
+        waiterUserId: 'waiter-1',
+        registerId: 'reg-456',
+      };
+      mockPrismaService.order.create.mockResolvedValue(createdOrder);
+      mockPrismaService.orderAuditEvent.create.mockResolvedValue({});
+
+      const result = await service.createWaiterOrder(waiterActor, waiterDto);
+
+      expect(result.order).toEqual(createdOrder);
+      expect(mockPrismaService.order.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            paymentStatus: OrderPaymentStatus.PENDING,
+            waiterUserId: 'waiter-1',
+            placedByUserId: 'waiter-1',
+            registerId: 'reg-456',
+            customerName: 'Alice',
+            customerMobile: '0771234567',
+            status: OrderStatus.OPEN,
+          }),
+        }),
+      );
     });
   });
 

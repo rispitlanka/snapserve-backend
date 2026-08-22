@@ -16,6 +16,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
 import { CloseOrderDto } from './dto/close-order.dto';
 import {
   CreditSettlementDto,
@@ -48,6 +49,19 @@ export class OrdersController {
   }
 
   @ApiOperation({
+    summary:
+      'Waiter places a pending order on the selected register. Customer name and mobile are required. The cashier on that register sees it as a pending bill.',
+  })
+  @Roles(Role.WAITER)
+  @Post('waiter')
+  createWaiterOrder(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateWaiterOrderDto,
+  ) {
+    return this.ordersService.createWaiterOrder(actor, dto);
+  }
+
+  @ApiOperation({
     summary: 'Decline/deny a pending public order (cashier/admin)',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
@@ -70,8 +84,11 @@ export class OrdersController {
     return this.ordersService.updateOrder(actor, id, dto);
   }
 
-  @ApiOperation({ summary: 'List orders for this restaurant' })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @ApiOperation({
+    summary:
+      'List orders for this restaurant. Waiters only see orders they placed.',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get()
   list(@CurrentUser() actor: AuthUser) {
     return this.ordersService.list(actor);
@@ -130,7 +147,7 @@ export class OrdersController {
   }
 
   @ApiOperation({ summary: 'Get an order by id for this restaurant' })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get(':id')
   getById(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
     return this.ordersService.getById(actor, id);

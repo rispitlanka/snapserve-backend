@@ -28,6 +28,7 @@ describe('OrdersController', () => {
     splitOrder: jest.fn(),
     markKotPrinted: jest.fn(),
     getPublicOrderById: jest.fn(),
+    createWaiterOrder: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -78,6 +79,31 @@ describe('OrdersController', () => {
 
       expect(service.listPendingPublicOrders).toHaveBeenCalledWith(mockActor);
       expect(result).toEqual(mockOrders);
+    });
+  });
+
+  describe('createWaiterOrder', () => {
+    it('should place a waiter pending order', async () => {
+      const mockActor: AuthUser = {
+        sub: 'waiter-1',
+        role: Role.WAITER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+      const dto = {
+        saleType: 'TAKE_AWAY' as const,
+        customerName: 'Alice',
+        customerMobile: '0771234567',
+        totalAmount: 10,
+        items: [{ id: 'item-1', name: 'Tea', price: 10, quantity: 1 }],
+      };
+      const created = { order: { id: 'order-1' }, warnings: [] };
+      mockOrdersService.createWaiterOrder.mockResolvedValue(created);
+
+      const result = await controller.createWaiterOrder(mockActor, dto as never);
+
+      expect(service.createWaiterOrder).toHaveBeenCalledWith(mockActor, dto);
+      expect(result).toEqual(created);
     });
   });
 

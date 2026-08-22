@@ -49,14 +49,34 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         where: { id: payload.registerId },
         include: { occupiedBySession: true },
       });
-      if (
-        !register ||
-        register.restaurantId !== user.restaurantId ||
-        !register.occupiedBySession ||
-        register.occupiedBySession.cashierUserId !== user.id ||
-        register.occupiedBySession.endedAt !== null
-      ) {
+      if (!register || register.restaurantId !== user.restaurantId) {
         throw new UnauthorizedException('Register session is not active.');
+      }
+
+      if (user.role === Role.CASHIER) {
+        if (
+          !register.occupiedBySession ||
+          register.occupiedBySession.cashierUserId !== user.id ||
+          register.occupiedBySession.endedAt !== null
+        ) {
+          throw new UnauthorizedException('Register session is not active.');
+        }
+      } else if (user.role === Role.WAITER) {
+        if (!register.isActive) {
+          throw new UnauthorizedException('Register session is not active.');
+        }
+        const activeBinding = await this.prisma.refreshSession.findFirst({
+          where: {
+            userId: user.id,
+            registerId: payload.registerId,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true },
+        });
+        if (!activeBinding) {
+          throw new UnauthorizedException('Register session is not active.');
+        }
       }
     }
 

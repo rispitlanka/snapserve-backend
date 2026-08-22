@@ -183,7 +183,7 @@ export class MenuController {
   }
 
   @ApiOperation({ summary: 'Get all menu items' })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get('items')
   listMenuItems(@CurrentUser() actor: AuthUser) {
     return this.menuService.listMenuItems(actor);
@@ -254,6 +254,7 @@ export class MenuController {
   }
 
   @ApiOperation({ summary: 'Get all menu categories' })
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('categories')
   listCategories(@CurrentUser() actor: AuthUser) {
     return this.menuService.listCategories(actor);

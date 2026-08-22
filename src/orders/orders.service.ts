@@ -33,6 +33,7 @@ import { RefundOrderDto } from './dto/refund-order.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
 import { TopSellingItemsQueryDto } from './dto/top-selling-items-query.dto';
 import { CreatePublicOrderDto } from './dto/create-public-order.dto';
+import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
 
 @Injectable()
 export class OrdersService {
@@ -86,6 +87,64 @@ export class OrdersService {
     });
     if (!u) {
       throw new BadRequestException('User is not valid for this restaurant.');
+    }
+  }
+
+  private async assertRegisterForCreate(
+    actor: AuthUser,
+    restaurantId: string,
+  ): Promise<string> {
+    if (!actor.registerId) {
+      throw new ForbiddenException(
+        actor.role === Role.WAITER
+          ? 'Waiter must select a register before creating orders.'
+          : 'Cashier must select a register before creating orders.',
+      );
+    }
+
+    if (actor.role === Role.WAITER) {
+      const register = await this.prisma.register.findFirst({
+        where: {
+          id: actor.registerId,
+          restaurantId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!register) {
+        throw new ForbiddenException('Selected register is not available.');
+      }
+      return actor.registerId;
+    }
+
+    const register = await this.prisma.register.findUnique({
+      where: { id: actor.registerId },
+      include: { occupiedBySession: true },
+    });
+    if (
+      !register ||
+      register.restaurantId !== restaurantId ||
+      !register.occupiedBySession ||
+      register.occupiedBySession.cashierUserId !== actor.sub ||
+      register.occupiedBySession.endedAt !== null
+    ) {
+      throw new ForbiddenException('Register session is not active.');
+    }
+    return actor.registerId;
+  }
+
+  private assertWaiterCanAccessOrder(
+    actor: AuthUser,
+    order: { waiterUserId: string | null; placedByUserId: string },
+  ): void {
+    if (actor.role !== Role.WAITER) {
+      return;
+    }
+    if (
+      order.waiterUserId !== actor.sub &&
+      order.placedByUserId !== actor.sub
+    ) {
+      throw new ForbiddenException('Waiters can only access their own orders.');
     }
   }
 
@@ -235,30 +294,13 @@ export class OrdersService {
 
   async create(actor: AuthUser, dto: CreateOrderDto) {
     const restaurantId = this.requireRestaurant(actor);
-    if (!actor.registerId) {
-      throw new ForbiddenException(
-        'Cashier must select a register before creating orders.',
-      );
-    }
-    const register = await this.prisma.register.findUnique({
-      where: { id: actor.registerId },
-      include: { occupiedBySession: true },
-    });
-    if (
-      !register ||
-      register.restaurantId !== restaurantId ||
-      !register.occupiedBySession ||
-      register.occupiedBySession.cashierUserId !== actor.sub ||
-      register.occupiedBySession.endedAt !== null
-    ) {
-      throw new ForbiddenException('Register session is not active.');
-    }
+    const registerId = await this.assertRegisterForCreate(actor, restaurantId);
 
     const openAccount = await this.prisma.registerAccount.findFirst({
-      where: { registerId: actor.registerId, restaurantId, closedAt: null },
+      where: { registerId, restaurantId, closedAt: null },
       select: { id: true },
     });
-    if (!openAccount) {
+    if (actor.role !== Role.WAITER && !openAccount) {
       throw new ForbiddenException(
         'Register account is closed. A new account must be opened before placing orders.',
       );
@@ -330,10 +372,14 @@ export class OrdersService {
     } else if (dto.saleType === MenuType.TAKE_AWAY) {
       deliveryCustomerName = dto.customerName?.trim() || null;
       deliveryCustomerMobile = dto.customerMobile?.trim() || null;
-    } else if (dto.tableId || dto.waiterUserId) {
+    } else if (dto.tableId || (dto.waiterUserId && actor.role !== Role.WAITER)) {
       throw new BadRequestException(
         'tableId and waiterUserId are allowed only for dine-in orders.',
       );
+    }
+
+    if (actor.role === Role.WAITER) {
+      waiterUserId = actor.sub;
     }
 
     let customerForLoyalty: {
@@ -508,8 +554,8 @@ export class OrdersService {
     }
 
     const shouldOpenBill =
-      dto.saleType === MenuType.DINEIN &&
-      dto.paymentStatus !== OrderPaymentStatus.PAID;
+      dto.paymentStatus !== OrderPaymentStatus.PAID &&
+      (actor.role === Role.WAITER || dto.saleType === MenuType.DINEIN);
 
     try {
       const order = await this.prisma.$transaction(async (tx) => {
@@ -551,8 +597,8 @@ export class OrdersService {
               (dto.returnedAmount ?? 0).toFixed(2),
             ),
             remarks: dto.remarks,
-            registerId: actor.registerId,
-            registerAccountId: openAccount.id,
+            registerId,
+            registerAccountId: openAccount?.id ?? null,
             tableId,
             waiterUserId,
             placedByUserId,
@@ -601,7 +647,7 @@ export class OrdersService {
                     create: dto.payments.map((p) => ({
                       method: p.method,
                       amount: new Prisma.Decimal(p.amount.toString()),
-                      registerAccountId: openAccount.id,
+                      registerAccountId: openAccount?.id ?? null,
                     })),
                   }
                 : undefined,
@@ -711,6 +757,137 @@ export class OrdersService {
         `Could not update inventory for this order, so the order was cancelled. ${getPublicErrorMessage(err)}`,
       );
     }
+  }
+
+  async createWaiterOrder(actor: AuthUser, dto: CreateWaiterOrderDto) {
+    if (actor.role !== Role.WAITER) {
+      throw new ForbiddenException('Only waiters can place waiter orders.');
+    }
+
+    const restaurantId = this.requireRestaurant(actor);
+    const customerName = dto.customerName.trim();
+    const customerMobile = dto.customerMobile.trim();
+    if (!customerName || !customerMobile) {
+      throw new BadRequestException(
+        'Customer name and mobile number are required.',
+      );
+    }
+    if (dto.saleType === MenuType.DELIVERY && !dto.deliveryAddress?.trim()) {
+      throw new BadRequestException(
+        'Delivery address is required for delivery orders.',
+      );
+    }
+    if (dto.saleType !== MenuType.DINEIN && dto.tableId) {
+      throw new BadRequestException(
+        'tableId is allowed only for dine-in orders.',
+      );
+    }
+
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: {
+        serviceChargeEnabled: true,
+        serviceChargeType: true,
+        serviceChargeValue: true,
+      },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+
+    const items = dto.items.map((line) => {
+      const addonTotal = (line.addons ?? []).reduce(
+        (sum, addon) => sum + addon.price * addon.quantity,
+        0,
+      );
+      const netAmount = Number(
+        (line.price * line.quantity + addonTotal).toFixed(2),
+      );
+      return {
+        id: line.id,
+        name: line.name,
+        variantId: line.variantId,
+        variantName: line.variantName,
+        price: line.price,
+        quantity: line.quantity,
+        discount: 0,
+        netAmount,
+        addons: line.addons,
+      };
+    });
+
+    const billTotal = Number(
+      items.reduce((sum, line) => sum + line.netAmount, 0).toFixed(2),
+    );
+
+    let serviceChargePercent = 0;
+    let serviceChargeValue = 0;
+    let serviceChargeAmount = 0;
+    if (restaurant.serviceChargeEnabled) {
+      serviceChargeValue = Number(restaurant.serviceChargeValue.toString());
+      if (restaurant.serviceChargeType === 'PERCENTAGE') {
+        serviceChargePercent = serviceChargeValue;
+        serviceChargeAmount = Number(
+          new Prisma.Decimal(billTotal)
+            .mul(serviceChargeValue)
+            .div(100)
+            .toFixed(2),
+        );
+      } else {
+        serviceChargeAmount = Number(
+          new Prisma.Decimal(serviceChargeValue).toFixed(2),
+        );
+      }
+    }
+
+    const computedTotal = Number(
+      new Prisma.Decimal(billTotal).add(serviceChargeAmount).toFixed(2),
+    );
+
+    const customer = await this.prisma.customer.upsert({
+      where: {
+        restaurantId_mobileNumber: {
+          restaurantId,
+          mobileNumber: customerMobile,
+        },
+      },
+      update: { name: customerName },
+      create: {
+        restaurantId,
+        name: customerName,
+        mobileNumber: customerMobile,
+      },
+      select: { id: true, name: true, mobileNumber: true },
+    });
+
+    return this.create(actor, {
+      items,
+      billTotal,
+      vatAmount: 0,
+      serviceChargePercent,
+      serviceChargeType: restaurant.serviceChargeType,
+      serviceChargeValue,
+      serviceChargeAmount,
+      extraCharges: [],
+      totalAmount: computedTotal,
+      saleType: dto.saleType,
+      tableId: dto.tableId,
+      waiterUserId: actor.sub,
+      remarks: dto.remarks,
+      customerName,
+      customerMobile,
+      deliveryAddress: dto.deliveryAddress,
+      payments: [],
+      paymentStatus: OrderPaymentStatus.PENDING,
+      customer: {
+        id: customer.id,
+        name: customer.name,
+        mobileNumber: customer.mobileNumber,
+      },
+      placedByUserId: actor.sub,
+      receivedByUserId: actor.sub,
+      idempotencyKey: dto.idempotencyKey,
+    });
   }
 
   async updateOrder(actor: AuthUser, orderId: string, dto: CreateOrderDto) {
@@ -1170,8 +1347,12 @@ export class OrdersService {
 
   list(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
+    const where: Prisma.OrderWhereInput = { restaurantId };
+    if (actor.role === Role.WAITER) {
+      where.OR = [{ waiterUserId: actor.sub }, { placedByUserId: actor.sub }];
+    }
     return this.prisma.order.findMany({
-      where: { restaurantId },
+      where,
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });
@@ -1272,6 +1453,7 @@ export class OrdersService {
     if (!order) {
       throw new NotFoundException('Order not found.');
     }
+    this.assertWaiterCanAccessOrder(actor, order);
 
     const menuItemIds = order.lines.map((l) => l.menuItemId);
     const menuItems = await this.prisma.menuItem.findMany({

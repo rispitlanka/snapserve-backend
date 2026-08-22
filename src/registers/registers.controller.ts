@@ -37,7 +37,7 @@ export class RegistersController {
 
   @ApiOperation({ summary: 'List registers with occupancy status' })
   @Get()
-  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   list(@CurrentUser() actor: AuthUser) {
     return this.registersService.list(actor);
   }
