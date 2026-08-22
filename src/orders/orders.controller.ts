@@ -62,6 +62,16 @@ export class OrdersController {
   }
 
   @ApiOperation({
+    summary:
+      'List pending open orders placed by the current waiter. Closed, voided, and paid bills are excluded.',
+  })
+  @Roles(Role.WAITER)
+  @Get(['waiter-pending', 'waiter/pending'])
+  listWaiterPendingOrders(@CurrentUser() actor: AuthUser) {
+    return this.ordersService.listWaiterPendingOrders(actor);
+  }
+
+  @ApiOperation({
     summary: 'Decline/deny a pending public order (cashier/admin)',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
@@ -84,11 +94,8 @@ export class OrdersController {
     return this.ordersService.updateOrder(actor, id, dto);
   }
 
-  @ApiOperation({
-    summary:
-      'List orders for this restaurant. Waiters only see orders they placed.',
-  })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
+  @ApiOperation({ summary: 'List orders for this restaurant' })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
   @Get()
   list(@CurrentUser() actor: AuthUser) {
     return this.ordersService.list(actor);

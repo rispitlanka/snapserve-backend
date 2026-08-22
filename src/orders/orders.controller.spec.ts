@@ -29,6 +29,7 @@ describe('OrdersController', () => {
     markKotPrinted: jest.fn(),
     getPublicOrderById: jest.fn(),
     createWaiterOrder: jest.fn(),
+    listWaiterPendingOrders: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -78,6 +79,24 @@ describe('OrdersController', () => {
       const result = await controller.listPendingPublicOrders(mockActor);
 
       expect(service.listPendingPublicOrders).toHaveBeenCalledWith(mockActor);
+      expect(result).toEqual(mockOrders);
+    });
+  });
+
+  describe('listWaiterPendingOrders', () => {
+    it('should list pending orders for the waiter', async () => {
+      const mockActor: AuthUser = {
+        sub: 'waiter-1',
+        role: Role.WAITER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+      const mockOrders = [{ id: 'order-1', paymentStatus: 'PENDING' }];
+      mockOrdersService.listWaiterPendingOrders.mockResolvedValue(mockOrders);
+
+      const result = await controller.listWaiterPendingOrders(mockActor);
+
+      expect(service.listWaiterPendingOrders).toHaveBeenCalledWith(mockActor);
       expect(result).toEqual(mockOrders);
     });
   });

@@ -1347,12 +1347,26 @@ export class OrdersService {
 
   list(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
-    const where: Prisma.OrderWhereInput = { restaurantId };
-    if (actor.role === Role.WAITER) {
-      where.OR = [{ waiterUserId: actor.sub }, { placedByUserId: actor.sub }];
-    }
     return this.prisma.order.findMany({
-      where,
+      where: { restaurantId },
+      include: this.orderInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  listWaiterPendingOrders(actor: AuthUser) {
+    if (actor.role !== Role.WAITER) {
+      throw new ForbiddenException('Only waiters can list waiter pending orders.');
+    }
+    const restaurantId = this.requireRestaurant(actor);
+    return this.prisma.order.findMany({
+      where: {
+        restaurantId,
+        orderType: OrderType.SALE,
+        paymentStatus: OrderPaymentStatus.PENDING,
+        status: OrderStatus.OPEN,
+        OR: [{ waiterUserId: actor.sub }, { placedByUserId: actor.sub }],
+      },
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });

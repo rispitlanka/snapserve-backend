@@ -25,6 +25,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     },
     order: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -485,6 +486,46 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
             customerName: 'Alice',
             customerMobile: '0771234567',
             status: OrderStatus.OPEN,
+          }),
+        }),
+      );
+    });
+  });
+
+  describe('listWaiterPendingOrders', () => {
+    const waiterActor = {
+      sub: 'waiter-1',
+      role: Role.WAITER,
+      restaurantId: 'rest-123',
+      registerId: 'reg-456',
+    };
+
+    it('should reject non-waiter actors', () => {
+      expect(() =>
+        service.listWaiterPendingOrders({
+          ...waiterActor,
+          role: Role.CASHIER,
+        }),
+      ).toThrow('Only waiters can list waiter pending orders.');
+    });
+
+    it('should query only the waiter pending open orders', async () => {
+      const rows = [{ id: 'order-w1' }];
+      mockPrismaService.order.findMany.mockResolvedValue(rows);
+
+      const result = await service.listWaiterPendingOrders(waiterActor);
+
+      expect(result).toEqual(rows);
+      expect(mockPrismaService.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            restaurantId: 'rest-123',
+            paymentStatus: OrderPaymentStatus.PENDING,
+            status: OrderStatus.OPEN,
+            OR: [
+              { waiterUserId: 'waiter-1' },
+              { placedByUserId: 'waiter-1' },
+            ],
           }),
         }),
       );
