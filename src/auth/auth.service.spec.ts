@@ -2,13 +2,19 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+
+jest.mock('bcrypt', () => ({
+  compare: jest.fn(),
+}));
 
 describe('AuthService', () => {
   let service: AuthService;
 
   const mockPrisma = {
+    user: { findFirst: jest.fn() },
     register: { findFirst: jest.fn() },
     refreshSession: {
       create: jest.fn(),
@@ -93,5 +99,31 @@ describe('AuthService', () => {
     );
     expect(result.registerId).toBe('reg-2');
     expect(result.requiresRegisterSelection).toBe(false);
+  });
+
+  it('matches restaurant id and user name case-insensitively on login', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({
+      id: 'user-1',
+      role: Role.CASHIER,
+      isActive: true,
+      restaurantId: 'RUSICHCHATTI',
+      passwordHash: 'hashed',
+      restaurant: { isActive: true },
+    });
+    (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+    await service.login({
+      restaurantId: 'rusichchatti',
+      name: 'sangeerthana',
+      password: 'Owner@12345',
+    });
+
+    expect(mockPrisma.user.findFirst).toHaveBeenCalledWith({
+      where: {
+        restaurantId: { equals: 'rusichchatti', mode: 'insensitive' },
+        name: { equals: 'sangeerthana', mode: 'insensitive' },
+      },
+      include: { restaurant: true },
+    });
   });
 });

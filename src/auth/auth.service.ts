@@ -30,8 +30,10 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const isSuperAdminLogin = !dto.restaurantId && !dto.name;
-    const isRestaurantLogin = !!dto.restaurantId && !!dto.name;
+    const restaurantId = dto.restaurantId?.trim() || undefined;
+    const name = dto.name?.trim() || undefined;
+    const isSuperAdminLogin = !restaurantId && !name;
+    const isRestaurantLogin = !!restaurantId && !!name;
 
     if (!isSuperAdminLogin && !isRestaurantLogin) {
       throw new BadRequestException(
@@ -44,12 +46,10 @@ export class AuthService {
           where: { role: Role.SUPER_ADMIN },
           include: { restaurant: true },
         })
-      : await this.prisma.user.findUnique({
+      : await this.prisma.user.findFirst({
           where: {
-            restaurantId_name: {
-              restaurantId: dto.restaurantId!,
-              name: dto.name!,
-            },
+            restaurantId: { equals: restaurantId, mode: 'insensitive' },
+            name: { equals: name, mode: 'insensitive' },
           },
           include: { restaurant: true },
         });
