@@ -50,7 +50,7 @@ export class OrdersController {
 
   @ApiOperation({
     summary:
-      'Waiter places a pending order on the selected register. Customer name and mobile are required. The cashier on that register sees it as a pending bill.',
+      'Waiter places a pending order on the selected register. Customer name is required; mobile is optional. The cashier on that register sees it as a pending bill.',
   })
   @Roles(Role.WAITER)
   @Post('waiter')

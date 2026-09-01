@@ -421,13 +421,64 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       ).rejects.toThrow('Only waiters can place waiter orders.');
     });
 
-    it('should require customer name and mobile', async () => {
+    it('should require customer name', async () => {
       await expect(
         service.createWaiterOrder(waiterActor, {
           ...waiterDto,
           customerName: '  ',
         }),
-      ).rejects.toThrow('Customer name and mobile number are required.');
+      ).rejects.toThrow('Customer name is required.');
+    });
+
+    it('should allow waiter orders without a mobile number', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        serviceChargeEnabled: false,
+        serviceChargeType: 'PERCENTAGE',
+        serviceChargeValue: 0,
+        loyaltyEnabled: false,
+        loyaltyMargin: 0,
+        loyaltyPercentage: 0,
+      });
+      mockPrismaService.register.findFirst.mockResolvedValue({
+        id: 'reg-456',
+      });
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+        id: 'reg-acc-1',
+      });
+      mockPrismaService.user.findFirst.mockResolvedValue({ id: 'waiter-1' });
+      mockPrismaService.restaurant.update.mockResolvedValue({
+        invoiceSequence: 12,
+      });
+      mockPrismaService.menuItem.findFirst.mockResolvedValue({
+        id: 'menu-item-1',
+        ingredients: [],
+        variants: [],
+      });
+      mockPrismaService.inventoryItem.findMany.mockResolvedValue([]);
+      const createdOrder = {
+        id: 'order-w2',
+        paymentStatus: OrderPaymentStatus.PENDING,
+        waiterUserId: 'waiter-1',
+        registerId: 'reg-456',
+      };
+      mockPrismaService.order.create.mockResolvedValue(createdOrder);
+      mockPrismaService.orderAuditEvent.create.mockResolvedValue({});
+
+      const result = await service.createWaiterOrder(waiterActor, {
+        ...waiterDto,
+        customerMobile: undefined,
+      });
+
+      expect(result.order).toEqual(createdOrder);
+      expect(mockPrismaService.customer.upsert).not.toHaveBeenCalled();
+      expect(mockPrismaService.order.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            customerName: 'Alice',
+            customerMobile: null,
+          }),
+        }),
+      );
     });
 
     it('should create a pending order routed to the selected register', async () => {

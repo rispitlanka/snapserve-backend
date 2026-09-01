@@ -29,12 +29,12 @@ export class CreateWaiterOrderDto {
   @IsNotEmpty()
   customerName!: string;
 
-  @ApiProperty({
-    description: 'Customer mobile number (required for waiter orders)',
+  @ApiPropertyOptional({
+    description: 'Optional customer mobile number',
   })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  customerMobile!: string;
+  customerMobile?: string;
 
   @ApiPropertyOptional({
     description: 'Required for delivery orders',

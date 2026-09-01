@@ -394,6 +394,8 @@ export class OrdersService {
       }
       tableId = dto.tableId ?? null;
       waiterUserId = dto.waiterUserId ?? null;
+      deliveryCustomerName = dto.customerName?.trim() || null;
+      deliveryCustomerMobile = dto.customerMobile?.trim() || null;
     } else if (dto.saleType === MenuType.DELIVERY) {
       const address = dto.deliveryAddress?.trim();
       if (!address) {
@@ -801,11 +803,9 @@ export class OrdersService {
 
     const restaurantId = this.requireRestaurant(actor);
     const customerName = dto.customerName.trim();
-    const customerMobile = dto.customerMobile.trim();
-    if (!customerName || !customerMobile) {
-      throw new BadRequestException(
-        'Customer name and mobile number are required.',
-      );
+    const customerMobile = dto.customerMobile?.trim() ?? '';
+    if (!customerName) {
+      throw new BadRequestException('Customer name is required.');
     }
     if (dto.saleType === MenuType.DELIVERY && !dto.deliveryAddress?.trim()) {
       throw new BadRequestException(
@@ -879,21 +879,23 @@ export class OrdersService {
       new Prisma.Decimal(billTotal).add(serviceChargeAmount).toFixed(2),
     );
 
-    const customer = await this.prisma.customer.upsert({
-      where: {
-        restaurantId_mobileNumber: {
-          restaurantId,
-          mobileNumber: customerMobile,
-        },
-      },
-      update: { name: customerName },
-      create: {
-        restaurantId,
-        name: customerName,
-        mobileNumber: customerMobile,
-      },
-      select: { id: true, name: true, mobileNumber: true },
-    });
+    const customer = customerMobile
+      ? await this.prisma.customer.upsert({
+          where: {
+            restaurantId_mobileNumber: {
+              restaurantId,
+              mobileNumber: customerMobile,
+            },
+          },
+          update: { name: customerName },
+          create: {
+            restaurantId,
+            name: customerName,
+            mobileNumber: customerMobile,
+          },
+          select: { id: true, name: true, mobileNumber: true },
+        })
+      : null;
 
     return this.create(actor, {
       items,
@@ -910,15 +912,19 @@ export class OrdersService {
       waiterUserId: actor.sub,
       remarks: dto.remarks,
       customerName,
-      customerMobile,
+      customerMobile: customerMobile || undefined,
       deliveryAddress: dto.deliveryAddress,
       payments: [],
       paymentStatus: OrderPaymentStatus.PENDING,
-      customer: {
-        id: customer.id,
-        name: customer.name,
-        mobileNumber: customer.mobileNumber,
-      },
+      ...(customer
+        ? {
+            customer: {
+              id: customer.id,
+              name: customer.name,
+              mobileNumber: customer.mobileNumber,
+            },
+          }
+        : {}),
       placedByUserId: actor.sub,
       receivedByUserId: actor.sub,
       idempotencyKey: dto.idempotencyKey,
