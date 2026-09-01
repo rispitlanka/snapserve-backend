@@ -84,7 +84,7 @@ export class OrdersController {
     summary:
       'Update an existing draft order. Replaces lines, restores old inventory, and deducts new inventory.',
   })
-  @Roles(Role.CASHIER)
+  @Roles(Role.CASHIER,Role.WAITER)
   @Patch(':id')
   update(
     @CurrentUser() actor: AuthUser,
@@ -212,7 +212,7 @@ export class OrdersController {
 
   @ApiOperation({
     summary:
-      'Refund returned items for an order. Updates line returned quantities and order refund total.',
+      'Refund returned items for an order. Cash refunds deduct from the order register so the next opening balance is reduced.',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
   @Patch(':id/refund')

@@ -57,6 +57,41 @@ export class OrdersService {
     );
   }
 
+  /**
+   * Refunds deduct from the order's register drawer.
+   * If that register is open, the refund lands on the current account.
+   * If it is closed, the last closed on-hand is reduced so the next opening balance drops.
+   */
+  private async resolveRefundRegisterAccount(
+    restaurantId: string,
+    orderRegisterId: string | null,
+    actorRegisterId: string | null,
+  ): Promise<{ id: string; isOpen: boolean } | null> {
+    const registerId = orderRegisterId ?? actorRegisterId;
+    if (!registerId) {
+      return null;
+    }
+
+    const openAccount = await this.prisma.registerAccount.findFirst({
+      where: { registerId, restaurantId, closedAt: null },
+      select: { id: true },
+    });
+    if (openAccount) {
+      return { id: openAccount.id, isOpen: true };
+    }
+
+    const lastClosed = await this.prisma.registerAccount.findFirst({
+      where: { registerId, restaurantId, closedAt: { not: null } },
+      orderBy: { closedAt: 'desc' },
+      select: { id: true },
+    });
+    if (lastClosed) {
+      return { id: lastClosed.id, isOpen: false };
+    }
+
+    return null;
+  }
+
   private orderCreditOutstanding(order: {
     totalAmount: Prisma.Decimal;
     returnedAmount: Prisma.Decimal;
@@ -2161,13 +2196,11 @@ export class OrdersService {
       );
     }
 
-    let activeRegisterAccountId: string | undefined;
-    if (actor.registerId) {
-      const activeAccount = await this.prisma.registerAccount.findFirst({
-        where: { registerId: actor.registerId, closedAt: null },
-      });
-      activeRegisterAccountId = activeAccount?.id;
-    }
+    const refundRegister = await this.resolveRefundRegisterAccount(
+      restaurantId,
+      order.registerId,
+      actor.registerId,
+    );
 
     const refundMethods = dto.refunds?.length
       ? dto.refunds
@@ -2190,6 +2223,13 @@ export class OrdersService {
       );
     }
 
+    const cashRefund = refundMethods.reduce((sum, rm) => {
+      if (rm.method !== OrderPayMethod.CASH || rm.amount <= 0) {
+        return sum;
+      }
+      return sum.add(new Prisma.Decimal(rm.amount.toFixed(2)));
+    }, new Prisma.Decimal(0));
+
     const refundOps: Prisma.PrismaPromise<unknown>[] = [];
     for (const [orderLineId, qtyDelta] of lineQtyUpdates) {
       refundOps.push(
@@ -2211,13 +2251,24 @@ export class OrdersService {
           this.prisma.orderRefund.create({
             data: {
               orderId,
-              registerAccountId: activeRegisterAccountId,
+              registerAccountId: refundRegister?.id,
               method: rm.method,
               amount: rm.amount,
             },
           }),
         );
       }
+    }
+    if (refundRegister && !refundRegister.isOpen && cashRefund.gt(0)) {
+      refundOps.push(
+        this.prisma.registerAccount.update({
+          where: { id: refundRegister.id },
+          data: {
+            closingBalance: { decrement: cashRefund },
+            closingBalanceOnHand: { decrement: cashRefund },
+          },
+        }),
+      );
     }
     refundOps.push(
       this.createAuditEventOp(
