@@ -153,6 +153,7 @@ export class DashboardService {
         totalAmount: true,
         returnedAmount: true,
         payments: { select: { method: true, amount: true } },
+        refunds: { select: { method: true, amount: true } },
       },
     });
 
@@ -179,6 +180,17 @@ export class DashboardService {
             cardPayment = cardPayment.add(amount);
           } else if (payment.method === OrderPayMethod.BANK) {
             bankTransfer = bankTransfer.add(amount);
+          }
+        }
+
+        for (const refund of order.refunds) {
+          const amount = new Prisma.Decimal(refund.amount.toString());
+          if (refund.method === OrderPayMethod.CASH) {
+            cashPayment = cashPayment.sub(amount);
+          } else if (refund.method === OrderPayMethod.CARD) {
+            cardPayment = cardPayment.sub(amount);
+          } else if (refund.method === OrderPayMethod.BANK) {
+            bankTransfer = bankTransfer.sub(amount);
           }
         }
       }
