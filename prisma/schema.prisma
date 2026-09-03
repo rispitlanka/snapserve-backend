@@ -49,6 +49,7 @@ model Restaurant {
   loyaltyPercentage          Decimal                      @default(0) @db.Decimal(5, 2)
   users                      User[]
   customers                  Customer[]
+  customerEvents             CustomerEvent[]
   suppliers                  Supplier[]
   menuCategories             MenuCategory[]
   menuItems                  MenuItem[]
@@ -178,6 +179,7 @@ model User {
   pettyCashEntries       PettyCashEntry[]
   registerCashMovements  RegisterCashMovement[]
   cashierNotes           CashierNote[]
+  customerEventsCreated  CustomerEvent[]          @relation("CustomerEventCreator")
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
 
@@ -223,10 +225,28 @@ model Customer {
   restaurant          Restaurant                   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   orders              Order[]
   loyaltyTransactions CustomerLoyaltyTransaction[]
+  events              CustomerEvent[]
   createdAt           DateTime                     @default(now())
   updatedAt           DateTime                     @updatedAt
 
   @@unique([restaurantId, mobileNumber])
+}
+
+model CustomerEvent {
+  id              String     @id @default(cuid())
+  name            String
+  eventDate       DateTime   @db.Date
+  customerId      String
+  customer        Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  restaurantId    String
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  createdByUserId String?
+  createdBy       User?      @relation("CustomerEventCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([customerId, eventDate])
+  @@index([restaurantId, eventDate])
 }
 
 model Supplier {
