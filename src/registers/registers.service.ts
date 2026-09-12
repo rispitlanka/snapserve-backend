@@ -202,6 +202,29 @@ export class RegistersService {
         .catch(() => {});
     }
 
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.refreshSession.updateMany({
+        where: {
+          revokedAt: null,
+          OR: [{ userId: actor.sub }, { registerId: actor.registerId }],
+        },
+        data: { revokedAt: now },
+      }),
+      this.prisma.register.updateMany({
+        where: { id: actor.registerId, restaurantId },
+        data: { occupiedBySessionId: null },
+      }),
+      this.prisma.cashierRegisterSession.updateMany({
+        where: {
+          registerId: actor.registerId,
+          restaurantId,
+          endedAt: null,
+        },
+        data: { endedAt: now },
+      }),
+    ]);
+
     return closedAccount;
   }
 

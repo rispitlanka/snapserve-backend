@@ -19,6 +19,12 @@ describe('AuthService', () => {
     refreshSession: {
       create: jest.fn(),
       updateMany: jest.fn(),
+      findUnique: jest.fn(),
+      count: jest.fn(),
+    },
+    cashierRegisterSession: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
     },
     restaurant: { findUnique: jest.fn() },
     systemConfig: { findUnique: jest.fn() },
@@ -99,6 +105,29 @@ describe('AuthService', () => {
     );
     expect(result.registerId).toBe('reg-2');
     expect(result.requiresRegisterSelection).toBe(false);
+  });
+
+  it('does not release the register when another cashier browser is still signed in', async () => {
+    mockPrisma.refreshSession.findUnique.mockResolvedValue({
+      id: 'sess-browser-1',
+      tokenHash: 'hash-1',
+      registerId: 'reg-1',
+      user: {
+        id: 'cashier-1',
+        role: Role.CASHIER,
+        restaurantId: 'rest-123',
+      },
+    });
+    mockPrisma.refreshSession.count.mockResolvedValue(2);
+
+    await service.logout('refresh-token-browser-1');
+
+    expect(mockPrisma.refreshSession.count).toHaveBeenCalled();
+    expect(mockPrisma.cashierRegisterSession.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { tokenHash: expect.any(String), revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
   });
 
   it('matches restaurant id and user name case-insensitively on login', async () => {

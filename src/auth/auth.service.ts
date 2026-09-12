@@ -153,11 +153,23 @@ export class AuthService {
       session.user.restaurantId &&
       session.registerId
     ) {
-      await this.releaseCashierRegister(
-        session.user.id,
-        session.user.restaurantId,
-        session.registerId,
-      );
+      const otherActiveSessions = await this.prisma.refreshSession.count({
+        where: {
+          userId: session.user.id,
+          registerId: session.registerId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          NOT: { tokenHash },
+        },
+      });
+      // Keep the till occupied when the same cashier is still signed in elsewhere.
+      if (otherActiveSessions === 0) {
+        await this.releaseCashierRegister(
+          session.user.id,
+          session.user.restaurantId,
+          session.registerId,
+        );
+      }
     }
     await this.prisma.refreshSession.updateMany({
       where: { tokenHash, revokedAt: null },
