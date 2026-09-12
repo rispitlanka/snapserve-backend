@@ -257,6 +257,41 @@ export class OrdersService {
     });
   }
 
+  private isPaymentFinalized(paymentStatus: OrderPaymentStatus): boolean {
+    return (
+      paymentStatus === OrderPaymentStatus.PAID ||
+      paymentStatus === OrderPaymentStatus.CREDIT
+    );
+  }
+
+  /** Dine-in with a table stays OPEN after any payment; table is only held while unpaid. */
+  private shouldKeepBillOpen(args: {
+    saleType: MenuType;
+    paymentStatus: OrderPaymentStatus;
+    hasTable: boolean;
+    actorRole: Role;
+  }): boolean {
+    if (args.saleType === MenuType.DINEIN && args.hasTable) {
+      return true;
+    }
+    if (args.paymentStatus === OrderPaymentStatus.PAID) {
+      return false;
+    }
+    return args.actorRole === Role.WAITER || args.saleType === MenuType.DINEIN;
+  }
+
+  private shouldOccupyTable(args: {
+    saleType: MenuType;
+    paymentStatus: OrderPaymentStatus;
+    hasTable: boolean;
+  }): boolean {
+    return (
+      args.saleType === MenuType.DINEIN &&
+      args.hasTable &&
+      !this.isPaymentFinalized(args.paymentStatus)
+    );
+  }
+
   async getPublicBill(invoiceId: string, restaurantId: string) {
     if (!invoiceId || !restaurantId) {
       throw new NotFoundException('Invoice not found');
@@ -366,7 +401,7 @@ export class OrdersService {
       if (dto.tableId) {
         const table = await this.prisma.diningTable.findFirst({
           where: { id: dto.tableId, restaurantId },
-          select: { id: true, isActive: true },
+          select: { id: true, isActive: true, occupiedOrderId: true },
         });
         if (!table || !table.isActive) {
           throw new BadRequestException(
@@ -374,16 +409,7 @@ export class OrdersService {
           );
         }
 
-        const openTableBill = await this.prisma.order.findFirst({
-          where: {
-            restaurantId,
-            tableId: dto.tableId,
-            orderType: OrderType.SALE,
-            status: OrderStatus.OPEN,
-          },
-          select: { id: true },
-        });
-        if (openTableBill) {
+        if (table.occupiedOrderId) {
           throw new BadRequestException(
             'Table is currently occupied by another open bill.',
           );
@@ -590,9 +616,17 @@ export class OrdersService {
       }
     }
 
-    const shouldOpenBill =
-      dto.paymentStatus !== OrderPaymentStatus.PAID &&
-      (actor.role === Role.WAITER || dto.saleType === MenuType.DINEIN);
+    const shouldOpenBill = this.shouldKeepBillOpen({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+      actorRole: actor.role,
+    });
+    const shouldOccupyTable = this.shouldOccupyTable({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+    });
 
     try {
       const order = await this.prisma.$transaction(async (tx) => {
@@ -698,7 +732,7 @@ export class OrdersService {
           include: this.orderInclude,
         });
 
-        if (shouldOpenBill && tableId) {
+        if (shouldOccupyTable && tableId) {
           const lockResult = await this.lockTableForOrderOp(
             tableId,
             created.id,
@@ -1106,9 +1140,17 @@ export class OrdersService {
       }
     }
 
-    const shouldOpenBill =
-      dto.saleType === MenuType.DINEIN &&
-      dto.paymentStatus !== OrderPaymentStatus.PAID;
+    const shouldOpenBill = this.shouldKeepBillOpen({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+      actorRole: actor.role,
+    });
+    const shouldOccupyTable = this.shouldOccupyTable({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+    });
 
     const kotPrintMap = new Map<string, Date>();
     for (const l of oldOrder.lines) {
@@ -1343,7 +1385,11 @@ export class OrdersService {
     }
 
     if (oldOrder.tableId) {
-      if (!shouldOpenBill || tableId !== oldOrder.tableId || dto.saleType !== MenuType.DINEIN) {
+      if (
+        !shouldOccupyTable ||
+        tableId !== oldOrder.tableId ||
+        dto.saleType !== MenuType.DINEIN
+      ) {
         ops.push(
           this.releaseTableForOrderOp(
             oldOrder.tableId,
@@ -1353,7 +1399,11 @@ export class OrdersService {
       }
     }
 
-    if (shouldOpenBill && tableId && (tableId !== oldOrder.tableId || oldOrder.status !== OrderStatus.OPEN)) {
+    if (
+      shouldOccupyTable &&
+      tableId &&
+      (tableId !== oldOrder.tableId || oldOrder.status !== OrderStatus.OPEN)
+    ) {
       ops.push(
         this.lockTableForOrderOp(
           tableId,
