@@ -38,13 +38,24 @@ describe('PublicMenuController', () => {
     it('should return menu data when restaurant is found', async () => {
       const mockResult = {
         restaurant: { id: 'rest-123', name: 'Test Restaurant', logoUrl: null },
-        categories: [{ id: 'cat-1', name: 'Burgers', status: true }],
+        categories: [
+          {
+            id: 'cat-1',
+            name: 'Burgers',
+            iconUrl: 'https://res.cloudinary.com/demo/starters.png',
+            status: true,
+          },
+        ],
         items: [
           {
             id: 'item-1',
             name: 'Classic Burger',
             status: true,
-            category: { id: 'cat-1', name: 'Burgers' },
+            category: {
+              id: 'cat-1',
+              name: 'Burgers',
+              iconUrl: 'https://res.cloudinary.com/demo/starters.png',
+            },
             variants: [],
             addons: [],
           },

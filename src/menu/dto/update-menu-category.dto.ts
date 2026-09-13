@@ -8,6 +8,13 @@ export class UpdateMenuCategoryDto {
   @MinLength(1)
   name?: string;
 
+  @ApiPropertyOptional({
+    description: 'Category icon URL (set automatically when an icon file is uploaded)',
+  })
+  @IsOptional()
+  @IsString()
+  iconUrl?: string;
+
   @ApiPropertyOptional({ example: true })
   @IsOptional()
   @IsBoolean()

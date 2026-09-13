@@ -301,6 +301,7 @@ model MenuCategory {
   restaurantId String
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   name         String
+  iconUrl      String?
   status       Boolean    @default(true)
   menuItems    MenuItem[]
   createdAt    DateTime   @default(now())

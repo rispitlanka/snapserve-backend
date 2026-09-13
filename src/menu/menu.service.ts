@@ -77,6 +77,7 @@ export class MenuService {
       data: {
         restaurantId,
         name: dto.name,
+        iconUrl: dto.iconUrl?.trim() || null,
         status: dto.status ?? true,
       },
     });
@@ -109,6 +110,9 @@ export class MenuService {
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.iconUrl !== undefined
+          ? { iconUrl: dto.iconUrl.trim() || null }
+          : {}),
       },
     });
   }
@@ -582,6 +586,7 @@ export class MenuService {
         id: true,
         name: true,
         logoUrl: true,
+        brandColor: true,
         addressLine1: true,
         addressLine2: true,
         city: true,

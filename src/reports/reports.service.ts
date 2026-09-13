@@ -356,11 +356,12 @@ export class ReportsService {
     dateRange: { gte: Date; lte: Date },
     categoryId?: string,
   ) {
-    let category: { id: string; name: string } | null = null;
+    let category: { id: string; name: string; iconUrl: string | null } | null =
+      null;
     if (categoryId) {
       const found = await this.prisma.menuCategory.findFirst({
         where: { id: categoryId, restaurantId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, iconUrl: true },
       });
       if (!found) {
         throw new NotFoundException('Menu category not found.');
@@ -376,7 +377,7 @@ export class ReportsService {
       select: {
         id: true,
         name: true,
-        category: { select: { id: true, name: true } },
+        category: { select: { id: true, name: true, iconUrl: true } },
       },
       orderBy: { name: 'asc' },
     });
@@ -419,6 +420,7 @@ export class ReportsService {
           menuItemName: item.name,
           categoryId: item.category.id,
           categoryName: item.category.name,
+          categoryIconUrl: item.category.iconUrl,
           quantitySold: quantitySold.toNumber(),
           sales: lines.map((l) => ({
             orderId: l.order.id,
@@ -436,6 +438,7 @@ export class ReportsService {
     return {
       categoryId: category?.id ?? '',
       categoryName: category?.name ?? 'All Categories',
+      categoryIconUrl: category?.iconUrl ?? null,
       startDate: query.startDate,
       endDate: query.endDate,
       items,
