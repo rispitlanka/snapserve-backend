@@ -17,6 +17,7 @@ import { UpdateAddonDto } from './dto/update-addon.dto';
 import { UpdateMenuCategoryDto } from './dto/update-menu-category.dto';
 import { UpdateMenuItemDto } from './dto/update-menu-item.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
+import { formatDeliveryZone } from '../restaurants/delivery-zone.util';
 
 @Injectable()
 export class MenuService {
@@ -591,11 +592,23 @@ export class MenuService {
         addressLine2: true,
         city: true,
         mobileNumber: true,
+        deliveryEnabled: true,
+        deliveryLat: true,
+        deliveryLng: true,
       },
     });
     if (!restaurant) {
       throw new NotFoundException('Restaurant not found.');
     }
+
+    const deliveryZones = restaurant.deliveryEnabled
+      ? (
+          await this.prisma.deliveryZone.findMany({
+            where: { restaurantId },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).map(formatDeliveryZone)
+      : [];
 
     const categories = await this.prisma.menuCategory.findMany({
       where: { restaurantId, status: true },
@@ -628,6 +641,7 @@ export class MenuService {
       restaurant,
       categories,
       items,
+      deliveryZones,
     };
   }
 }

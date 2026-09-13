@@ -1,4 +1,4 @@
-import { ExpenseCategory, ExpensePaymentMethod } from '@prisma/client';
+import { ExpensePaymentMethod } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -8,6 +8,8 @@ import {
   IsOptional,
   IsString,
   Min,
+  MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateExpenseDto {
@@ -33,9 +35,22 @@ export class CreateExpenseDto {
   @IsString()
   description?: string;
 
-  @ApiProperty({ enum: ExpenseCategory })
-  @IsEnum(ExpenseCategory)
-  category!: ExpenseCategory;
+  @ApiPropertyOptional({
+    description:
+      'Managed expense category id. Required unless category name is sent.',
+  })
+  @ValidateIf((dto: CreateExpenseDto) => !dto.category)
+  @IsString()
+  @MinLength(1)
+  categoryId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Category name or previous enum value. Used when categoryId is omitted.',
+    example: 'Kitchen',
+  })
+  @IsOptional()
+  @IsString()
+  category?: string;
 
   @ApiProperty({ enum: ExpensePaymentMethod })
   @IsEnum(ExpensePaymentMethod)

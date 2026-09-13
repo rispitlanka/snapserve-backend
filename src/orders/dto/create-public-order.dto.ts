@@ -100,6 +100,24 @@ export class CreatePublicOrderDto {
   @IsNotEmpty()
   deliveryAddress?: string;
 
+  @ApiPropertyOptional({
+    description: 'Required for DELIVERY. Customer pin latitude on the map.',
+    example: 9.6615,
+  })
+  @ValidateIf((dto: CreatePublicOrderDto) => dto.saleType === MenuType.DELIVERY)
+  @IsNumber()
+  @Type(() => Number)
+  deliveryLat?: number;
+
+  @ApiPropertyOptional({
+    description: 'Required for DELIVERY. Customer pin longitude on the map.',
+    example: 80.0255,
+  })
+  @ValidateIf((dto: CreatePublicOrderDto) => dto.saleType === MenuType.DELIVERY)
+  @IsNumber()
+  @Type(() => Number)
+  deliveryLng?: number;
+
   @ApiProperty()
   @IsNumber()
   @Type(() => Number)

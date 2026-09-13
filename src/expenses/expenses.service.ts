@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -6,8 +8,20 @@ import {
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto';
 import { CreateExpenseDto } from './dto/create-expense.dto';
+import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto';
 import { UpdateExpenseDto } from './dto/update-expense.dto';
+import {
+  DEFAULT_EXPENSE_CATEGORY_NAMES,
+  resolveExpenseCategoryName,
+} from './expense-category.util';
+
+const expenseInclude = {
+  category: { select: { id: true, name: true, status: true } },
+  createdBy: { select: { id: true, name: true } },
+  register: { select: { id: true, name: true } },
+} satisfies Prisma.ExpenseInclude;
 
 @Injectable()
 export class ExpensesService {
@@ -20,8 +34,209 @@ export class ExpensesService {
     return actor.restaurantId;
   }
 
+  private async ensureDefaultCategories(restaurantId: string) {
+    const count = await this.prisma.expenseCategory.count({
+      where: { restaurantId },
+    });
+    if (count > 0) {
+      return;
+    }
+
+    await this.prisma.expenseCategory.createMany({
+      data: DEFAULT_EXPENSE_CATEGORY_NAMES.map((name) => ({
+        restaurantId,
+        name,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  private async findCategoryByName(restaurantId: string, name: string) {
+    return this.prisma.expenseCategory.findFirst({
+      where: {
+        restaurantId,
+        name: { equals: name, mode: 'insensitive' },
+      },
+    });
+  }
+
+  private async resolveCategoryId(
+    restaurantId: string,
+    dto: { categoryId?: string; category?: string },
+    options: {
+      required: boolean;
+      requireActive: boolean;
+      allowInactiveId?: string;
+    },
+  ): Promise<string | undefined> {
+    const categoryId = dto.categoryId?.trim();
+    if (categoryId) {
+      const category = await this.prisma.expenseCategory.findFirst({
+        where: { id: categoryId, restaurantId },
+      });
+      if (!category) {
+        throw new NotFoundException('Expense category not found.');
+      }
+      if (
+        options.requireActive &&
+        !category.status &&
+        category.id !== options.allowInactiveId
+      ) {
+        throw new BadRequestException(
+          'This expense category is inactive. Choose an active category.',
+        );
+      }
+      return category.id;
+    }
+
+    const rawName = dto.category?.trim();
+    if (rawName) {
+      const name = resolveExpenseCategoryName(rawName);
+      const category = await this.findCategoryByName(restaurantId, name);
+      if (!category) {
+        throw new NotFoundException('Expense category not found.');
+      }
+      if (
+        options.requireActive &&
+        !category.status &&
+        category.id !== options.allowInactiveId
+      ) {
+        throw new BadRequestException(
+          'This expense category is inactive. Choose an active category.',
+        );
+      }
+      return category.id;
+    }
+
+    if (options.required) {
+      throw new BadRequestException(
+        'categoryId is required. Send a managed expense category id.',
+      );
+    }
+    return undefined;
+  }
+
+  async listCategories(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    await this.ensureDefaultCategories(restaurantId);
+    return this.prisma.expenseCategory.findMany({
+      where: { restaurantId },
+      include: { _count: { select: { expenses: true } } },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async createCategory(actor: AuthUser, dto: CreateExpenseCategoryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    await this.ensureDefaultCategories(restaurantId);
+
+    const name = dto.name.trim();
+    if (!name) {
+      throw new BadRequestException('Category name is required.');
+    }
+
+    const existing = await this.findCategoryByName(restaurantId, name);
+    if (existing) {
+      throw new ConflictException(
+        'An expense category with this name already exists for this restaurant.',
+      );
+    }
+
+    try {
+      return await this.prisma.expenseCategory.create({
+        data: { restaurantId, name },
+      });
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'An expense category with this name already exists for this restaurant.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateCategory(
+    actor: AuthUser,
+    id: string,
+    dto: UpdateExpenseCategoryDto,
+  ) {
+    const restaurantId = this.requireRestaurant(actor);
+    const existing = await this.prisma.expenseCategory.findFirst({
+      where: { id, restaurantId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Expense category not found.');
+    }
+
+    if (dto.name === undefined && dto.status === undefined) {
+      throw new BadRequestException('Send at least one of: name or status.');
+    }
+
+    const name = dto.name !== undefined ? dto.name.trim() : undefined;
+    if (dto.name !== undefined && !name) {
+      throw new BadRequestException('Category name is required.');
+    }
+
+    if (name) {
+      const duplicate = await this.findCategoryByName(restaurantId, name);
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException(
+          'An expense category with this name already exists for this restaurant.',
+        );
+      }
+    }
+
+    try {
+      return await this.prisma.expenseCategory.update({
+        where: { id },
+        data: {
+          ...(name !== undefined ? { name } : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+        },
+      });
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'An expense category with this name already exists for this restaurant.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async deleteCategory(actor: AuthUser, id: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const existing = await this.prisma.expenseCategory.findFirst({
+      where: { id, restaurantId },
+      include: { _count: { select: { expenses: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('Expense category not found.');
+    }
+    if (existing._count.expenses > 0) {
+      throw new BadRequestException(
+        'Category is in use by one or more expenses.',
+      );
+    }
+
+    await this.prisma.expenseCategory.delete({ where: { id } });
+    return { id, deleted: true };
+  }
+
   async create(actor: AuthUser, dto: CreateExpenseDto) {
     const restaurantId = this.requireRestaurant(actor);
+    await this.ensureDefaultCategories(restaurantId);
+    const categoryId = await this.resolveCategoryId(restaurantId, dto, {
+      required: true,
+      requireActive: true,
+    });
 
     let registerAccountId: string | undefined;
     if (dto.paymentMethod === 'CASH') {
@@ -46,7 +261,7 @@ export class ExpensesService {
         refNo: dto.refNo,
         payeeName: dto.payeeName,
         description: dto.description,
-        category: dto.category,
+        categoryId: categoryId as string,
         paymentMethod: dto.paymentMethod,
         amount: new Prisma.Decimal(dto.amount.toFixed(2)),
         createdByUserId: actor.sub,
@@ -57,21 +272,16 @@ export class ExpensesService {
             }
           : {}),
       },
-      include: {
-        createdBy: { select: { id: true, name: true } },
-        register: { select: { id: true, name: true } },
-      },
+      include: expenseInclude,
     });
   }
 
-  list(actor: AuthUser) {
+  async list(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
+    await this.ensureDefaultCategories(restaurantId);
     return this.prisma.expense.findMany({
       where: { restaurantId },
-      include: {
-        createdBy: { select: { id: true, name: true } },
-        register: { select: { id: true, name: true } },
-      },
+      include: expenseInclude,
       orderBy: { expenseDate: 'desc' },
     });
   }
@@ -80,11 +290,22 @@ export class ExpensesService {
     const restaurantId = this.requireRestaurant(actor);
     const existing = await this.prisma.expense.findFirst({
       where: { id, restaurantId },
-      select: { id: true, paymentMethod: true, registerId: true },
+      select: {
+        id: true,
+        paymentMethod: true,
+        registerId: true,
+        categoryId: true,
+      },
     });
     if (!existing) {
       throw new NotFoundException('Expense not found.');
     }
+
+    const categoryId = await this.resolveCategoryId(restaurantId, dto, {
+      required: false,
+      requireActive: true,
+      allowInactiveId: existing.categoryId,
+    });
 
     let registerAccountId: string | undefined;
     if (
@@ -114,7 +335,7 @@ export class ExpensesService {
         ...(dto.description !== undefined
           ? { description: dto.description }
           : {}),
-        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(categoryId !== undefined ? { categoryId } : {}),
         ...(dto.paymentMethod !== undefined
           ? { paymentMethod: dto.paymentMethod }
           : {}),
@@ -128,10 +349,7 @@ export class ExpensesService {
             }
           : {}),
       },
-      include: {
-        createdBy: { select: { id: true, name: true } },
-        register: { select: { id: true, name: true } },
-      },
+      include: expenseInclude,
     });
   }
 

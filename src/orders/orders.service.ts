@@ -34,6 +34,7 @@ import { SplitOrderDto } from './dto/split-order.dto';
 import { TopSellingItemsQueryDto } from './dto/top-selling-items-query.dto';
 import { CreatePublicOrderDto } from './dto/create-public-order.dto';
 import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
+import { findInnermostZone } from '../restaurants/delivery-zone.util';
 
 @Injectable()
 export class OrdersService {
@@ -2799,10 +2800,31 @@ export class OrdersService {
     });
   }
 
+  private publicOrderItemsTotal(dto: CreatePublicOrderDto): number {
+    return dto.items.reduce((sum, item) => {
+      const addonsTotal = (item.addons ?? []).reduce(
+        (addonSum, addon) => addonSum + addon.price * addon.quantity,
+        0,
+      );
+      return sum + item.price * item.quantity + addonsTotal;
+    }, 0);
+  }
+
   async createPublicOrder(dto: CreatePublicOrderDto) {
     const restaurant = await this.prisma.restaurant.findUnique({
       where: { id: dto.restaurantId },
-      select: { id: true },
+      select: {
+        id: true,
+        deliveryEnabled: true,
+        deliveryZones: {
+          select: {
+            id: true,
+            name: true,
+            deliveryAmount: true,
+            points: true,
+          },
+        },
+      },
     });
     if (!restaurant) {
       throw new NotFoundException('Restaurant not found.');
@@ -2822,8 +2844,44 @@ export class OrdersService {
       throw new BadRequestException('Customer name and mobile number are required.');
     }
 
-    if (dto.saleType === MenuType.DELIVERY && !dto.deliveryAddress) {
-      throw new BadRequestException('Delivery address is required for delivery orders.');
+    let deliveryAmount = 0;
+    let deliveryZoneId: string | null = null;
+    let deliveryLat: number | null = null;
+    let deliveryLng: number | null = null;
+    let totalAmount = dto.totalAmount;
+
+    if (dto.saleType === MenuType.DELIVERY) {
+      if (!restaurant.deliveryEnabled) {
+        throw new BadRequestException(
+          'Delivery is not available for this restaurant.',
+        );
+      }
+      if (!dto.deliveryAddress?.trim()) {
+        throw new BadRequestException(
+          'Delivery address is required for delivery orders.',
+        );
+      }
+      if (dto.deliveryLat == null || dto.deliveryLng == null) {
+        throw new BadRequestException(
+          'deliveryLat and deliveryLng are required for delivery orders.',
+        );
+      }
+
+      const zone = findInnermostZone(
+        { lat: dto.deliveryLat, lng: dto.deliveryLng },
+        restaurant.deliveryZones,
+      );
+      if (!zone) {
+        throw new BadRequestException(
+          'Delivery is not available at this location.',
+        );
+      }
+
+      deliveryAmount = Number(zone.deliveryAmount.toString());
+      deliveryZoneId = zone.id;
+      deliveryLat = dto.deliveryLat;
+      deliveryLng = dto.deliveryLng;
+      totalAmount = this.publicOrderItemsTotal(dto) + deliveryAmount;
     }
 
     return this.prisma.publicOrder.create({
@@ -2832,8 +2890,13 @@ export class OrdersService {
         saleType: dto.saleType,
         customerName: dto.customerName,
         customerMobile: dto.customerMobile,
-        deliveryAddress: dto.saleType === MenuType.DELIVERY ? dto.deliveryAddress : null,
-        totalAmount: new Prisma.Decimal(dto.totalAmount.toFixed(2)),
+        deliveryAddress:
+          dto.saleType === MenuType.DELIVERY ? dto.deliveryAddress : null,
+        deliveryLat,
+        deliveryLng,
+        deliveryAmount: new Prisma.Decimal(deliveryAmount.toFixed(2)),
+        deliveryZoneId,
+        totalAmount: new Prisma.Decimal(totalAmount.toFixed(2)),
         remarks: dto.remarks || null,
         lines: {
           create: dto.items.map((item) => ({
@@ -2857,6 +2920,9 @@ export class OrdersService {
         },
       },
       include: {
+        deliveryZone: {
+          select: { id: true, name: true, deliveryAmount: true },
+        },
         lines: {
           include: {
             addons: true,
@@ -2871,6 +2937,9 @@ export class OrdersService {
     const order = await this.prisma.publicOrder.findFirst({
       where: { id, restaurantId },
       include: {
+        deliveryZone: {
+          select: { id: true, name: true, deliveryAmount: true },
+        },
         lines: {
           include: {
             addons: true,
@@ -2892,6 +2961,9 @@ export class OrdersService {
         status: 'PENDING',
       },
       include: {
+        deliveryZone: {
+          select: { id: true, name: true, deliveryAmount: true },
+        },
         lines: {
           include: {
             addons: true,

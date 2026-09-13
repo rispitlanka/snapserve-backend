@@ -1,4 +1,4 @@
-import { ExpenseCategory, ExpensePaymentMethod } from '@prisma/client';
+import { ExpensePaymentMethod } from '@prisma/client';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -31,10 +31,17 @@ export class UpdateExpenseDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ enum: ExpenseCategory })
+  @ApiPropertyOptional({ description: 'Managed expense category id' })
   @IsOptional()
-  @IsEnum(ExpenseCategory)
-  category?: ExpenseCategory;
+  @IsString()
+  categoryId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Category name or previous enum value. Used when categoryId is omitted.',
+  })
+  @IsOptional()
+  @IsString()
+  category?: string;
 
   @ApiPropertyOptional({ enum: ExpensePaymentMethod })
   @IsOptional()

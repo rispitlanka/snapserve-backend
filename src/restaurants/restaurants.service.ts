@@ -14,6 +14,16 @@ import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 import { PrintTemplateType } from './dto/print-template-type.enum';
 import { UpsertPrintSettingsDto } from './dto/upsert-print-settings.dto';
+import {
+  CreateDeliveryZoneDto,
+  UpdateDeliveryZoneDto,
+} from './dto/create-delivery-zone.dto';
+import { UpdateDeliverySettingsDto } from './dto/update-delivery-settings.dto';
+import {
+  assertRestaurantPin,
+  formatDeliveryZone,
+  normalizeZonePoints,
+} from './delivery-zone.util';
 
 @Injectable()
 export class RestaurantsService {
@@ -55,6 +65,9 @@ export class RestaurantsService {
         serviceChargeEnabled: true,
         serviceChargeType: true,
         serviceChargeValue: true,
+        deliveryEnabled: true,
+        deliveryLat: true,
+        deliveryLng: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -169,11 +182,17 @@ export class RestaurantsService {
     const restaurantId = this.requireRestaurant(actor);
     const existing = await this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
-      select: { id: true },
+      select: { id: true, deliveryLat: true, deliveryLng: true },
     });
     if (!existing) {
       throw new NotFoundException('Restaurant not found.');
     }
+
+    const nextLat =
+      dto.deliveryLat !== undefined ? dto.deliveryLat : existing.deliveryLat;
+    const nextLng =
+      dto.deliveryLng !== undefined ? dto.deliveryLng : existing.deliveryLng;
+    assertRestaurantPin(nextLat, nextLng);
 
     return this.prisma.restaurant.update({
       where: { id: restaurantId },
@@ -202,6 +221,8 @@ export class RestaurantsService {
         ...(dto.serviceChargeEnabled !== undefined ? { serviceChargeEnabled: dto.serviceChargeEnabled } : {}),
         ...(dto.serviceChargeType !== undefined ? { serviceChargeType: dto.serviceChargeType } : {}),
         ...(dto.serviceChargeValue !== undefined ? { serviceChargeValue: new Prisma.Decimal(dto.serviceChargeValue.toFixed(2)) } : {}),
+        ...(dto.deliveryLat !== undefined ? { deliveryLat: dto.deliveryLat } : {}),
+        ...(dto.deliveryLng !== undefined ? { deliveryLng: dto.deliveryLng } : {}),
       },
     });
   }
@@ -320,6 +341,178 @@ export class RestaurantsService {
       settings: record.settings,
       updated_at: record.updatedAt,
     };
+  }
+
+  async getDeliverySettings(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: {
+        id: true,
+        deliveryEnabled: true,
+        deliveryLat: true,
+        deliveryLng: true,
+        deliveryZones: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+
+    return {
+      restaurantId: restaurant.id,
+      deliveryEnabled: restaurant.deliveryEnabled,
+      deliveryLat: restaurant.deliveryLat,
+      deliveryLng: restaurant.deliveryLng,
+      zones: restaurant.deliveryZones.map(formatDeliveryZone),
+    };
+  }
+
+  async updateDeliverySettings(
+    actor: AuthUser,
+    dto: UpdateDeliverySettingsDto,
+  ) {
+    const restaurantId = this.requireRestaurant(actor);
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: {
+        id: true,
+        deliveryEnabled: true,
+        deliveryLat: true,
+        deliveryLng: true,
+      },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+
+    const nextLat =
+      dto.deliveryLat !== undefined ? dto.deliveryLat : restaurant.deliveryLat;
+    const nextLng =
+      dto.deliveryLng !== undefined ? dto.deliveryLng : restaurant.deliveryLng;
+    assertRestaurantPin(nextLat, nextLng);
+
+    const nextEnabled =
+      dto.deliveryEnabled !== undefined
+        ? dto.deliveryEnabled
+        : restaurant.deliveryEnabled;
+    if (nextEnabled && (nextLat == null || nextLng == null)) {
+      throw new BadRequestException(
+        'Set the restaurant map location (deliveryLat and deliveryLng) before enabling delivery.',
+      );
+    }
+
+    return this.prisma.restaurant.update({
+      where: { id: restaurantId },
+      data: {
+        ...(dto.deliveryEnabled !== undefined
+          ? { deliveryEnabled: dto.deliveryEnabled }
+          : {}),
+        ...(dto.deliveryLat !== undefined ? { deliveryLat: dto.deliveryLat } : {}),
+        ...(dto.deliveryLng !== undefined ? { deliveryLng: dto.deliveryLng } : {}),
+      },
+      select: {
+        id: true,
+        deliveryEnabled: true,
+        deliveryLat: true,
+        deliveryLng: true,
+      },
+    });
+  }
+
+  async createDeliveryZone(actor: AuthUser, dto: CreateDeliveryZoneDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const points = normalizeZonePoints(dto.points);
+    try {
+      const zone = await this.prisma.deliveryZone.create({
+        data: {
+          restaurantId,
+          name: dto.name.trim(),
+          deliveryAmount: new Prisma.Decimal(dto.deliveryAmount.toFixed(2)),
+          points: points as Prisma.InputJsonValue,
+        },
+      });
+      return formatDeliveryZone(zone);
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'A delivery zone with this name already exists for this restaurant.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateDeliveryZone(
+    actor: AuthUser,
+    id: string,
+    dto: UpdateDeliveryZoneDto,
+  ) {
+    const restaurantId = this.requireRestaurant(actor);
+    const existing = await this.prisma.deliveryZone.findFirst({
+      where: { id, restaurantId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Delivery zone not found.');
+    }
+
+    if (
+      dto.name === undefined &&
+      dto.deliveryAmount === undefined &&
+      dto.points === undefined
+    ) {
+      throw new BadRequestException(
+        'Send at least one of: name, deliveryAmount, or points.',
+      );
+    }
+
+    try {
+      const zone = await this.prisma.deliveryZone.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.deliveryAmount !== undefined
+            ? {
+                deliveryAmount: new Prisma.Decimal(
+                  dto.deliveryAmount.toFixed(2),
+                ),
+              }
+            : {}),
+          ...(dto.points !== undefined
+            ? { points: normalizeZonePoints(dto.points) as Prisma.InputJsonValue }
+            : {}),
+        },
+      });
+      return formatDeliveryZone(zone);
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'A delivery zone with this name already exists for this restaurant.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async deleteDeliveryZone(actor: AuthUser, id: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const existing = await this.prisma.deliveryZone.findFirst({
+      where: { id, restaurantId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Delivery zone not found.');
+    }
+
+    await this.prisma.deliveryZone.delete({ where: { id } });
+    return { id, deleted: true };
   }
 
   async updateLoyaltySettings(actor: AuthUser, dto: UpdateLoyaltySettingsDto) {

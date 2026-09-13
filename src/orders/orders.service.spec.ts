@@ -621,11 +621,18 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           customerName: 'Alice',
           customerMobile: '1234567890',
           deliveryAddress: null,
+          deliveryLat: null,
+          deliveryLng: null,
+          deliveryAmount: new Prisma.Decimal('0.00'),
+          deliveryZoneId: null,
           totalAmount: new Prisma.Decimal('10.00'),
           remarks: null,
           lines: { create: [] },
         },
         include: {
+          deliveryZone: {
+            select: { id: true, name: true, deliveryAmount: true },
+          },
           lines: {
             include: {
               addons: true,
@@ -649,8 +656,33 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       ).rejects.toThrow('Customer name and mobile number are required.');
     });
 
+    it('should throw BadRequestException if delivery is disabled', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+        deliveryEnabled: false,
+        deliveryZones: [],
+      });
+      await expect(
+        service.createPublicOrder({
+          restaurantId: 'rest-123',
+          saleType: MenuType.DELIVERY,
+          customerName: 'Alice',
+          customerMobile: '1234567890',
+          deliveryAddress: 'Main Street',
+          deliveryLat: 9.66,
+          deliveryLng: 80.02,
+          totalAmount: 10,
+          items: [],
+        }),
+      ).rejects.toThrow('Delivery is not available for this restaurant.');
+    });
+
     it('should throw BadRequestException if deliveryAddress is missing for DELIVERY', async () => {
-      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+        deliveryEnabled: true,
+        deliveryZones: [],
+      });
       await expect(
         service.createPublicOrder({
           restaurantId: 'rest-123',
@@ -686,11 +718,18 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           customerName: 'Alice',
           customerMobile: '1234567890',
           deliveryAddress: null,
+          deliveryLat: null,
+          deliveryLng: null,
+          deliveryAmount: new Prisma.Decimal('0.00'),
+          deliveryZoneId: null,
           totalAmount: new Prisma.Decimal('10.00'),
           remarks: null,
           lines: { create: [] },
         },
         include: {
+          deliveryZone: {
+            select: { id: true, name: true, deliveryAmount: true },
+          },
           lines: {
             include: {
               addons: true,
@@ -698,6 +737,71 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           },
         },
       });
+    });
+
+    it('should apply the innermost zone fee on DELIVERY', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+        deliveryEnabled: true,
+        deliveryZones: [
+          {
+            id: 'outer',
+            name: 'Outer',
+            deliveryAmount: { toString: () => '400.00' },
+            points: [
+              { lat: 9.7, lng: 80.0 },
+              { lat: 9.7, lng: 80.06 },
+              { lat: 9.62, lng: 80.06 },
+              { lat: 9.62, lng: 80.0 },
+            ],
+          },
+          {
+            id: 'inner',
+            name: 'Inner',
+            deliveryAmount: { toString: () => '200.00' },
+            points: [
+              { lat: 9.67, lng: 80.02 },
+              { lat: 9.67, lng: 80.04 },
+              { lat: 9.65, lng: 80.04 },
+              { lat: 9.65, lng: 80.02 },
+            ],
+          },
+        ],
+      });
+      mockPrismaService.publicOrder.create.mockResolvedValue({
+        id: 'pub-delivery',
+      });
+
+      await service.createPublicOrder({
+        restaurantId: 'rest-123',
+        saleType: MenuType.DELIVERY,
+        customerName: 'Alice',
+        customerMobile: '1234567890',
+        deliveryAddress: 'Main Street',
+        deliveryLat: 9.66,
+        deliveryLng: 80.03,
+        totalAmount: 999,
+        items: [
+          {
+            id: 'item-1',
+            name: 'Tea',
+            price: 10,
+            quantity: 2,
+          },
+        ],
+      });
+
+      expect(mockPrismaService.publicOrder.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            deliveryZoneId: 'inner',
+            deliveryLat: 9.66,
+            deliveryLng: 80.03,
+            deliveryAmount: new Prisma.Decimal('200.00'),
+            totalAmount: new Prisma.Decimal('220.00'),
+          }),
+        }),
+      );
     });
   });
 

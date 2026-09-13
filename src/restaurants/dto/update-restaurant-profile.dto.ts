@@ -9,8 +9,10 @@ import {
   MinLength,
   IsUrl,
   Min,
+  Max,
   IsEnum,
   IsNumber,
+  ValidateIf,
 } from 'class-validator';
 import { ServiceChargeType } from '@prisma/client';
 
@@ -133,4 +135,30 @@ export class UpdateRestaurantProfileDto {
   @Min(0)
   @Type(() => Number)
   serviceChargeValue?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Restaurant map latitude in Sri Lanka. Used to center the delivery-zone map on the restaurant.',
+    example: 9.6615,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber()
+  @Type(() => Number)
+  @Min(5.7)
+  @Max(10)
+  deliveryLat?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Restaurant map longitude in Sri Lanka. Used to center the delivery-zone map on the restaurant.',
+    example: 80.0255,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber()
+  @Type(() => Number)
+  @Min(79.4)
+  @Max(82.1)
+  deliveryLng?: number | null;
 }

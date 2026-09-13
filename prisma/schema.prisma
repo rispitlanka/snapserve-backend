@@ -62,6 +62,7 @@ model Restaurant {
   purchases                  Purchase[]
   purchaseDrafts             PurchaseDraft[]
   expenses                   Expense[]
+  expenseCategories          ExpenseCategory[]
   orders                     Order[]
   loyaltyTransactions        CustomerLoyaltyTransaction[]
   registers                  Register[]
@@ -89,6 +90,10 @@ model Restaurant {
   serviceChargeEnabled       Boolean                      @default(false)
   serviceChargeType          ServiceChargeType            @default(PERCENTAGE)
   serviceChargeValue         Decimal                      @default(0) @db.Decimal(12, 2)
+  deliveryEnabled            Boolean                      @default(false)
+  deliveryLat                Float?
+  deliveryLng                Float?
+  deliveryZones              DeliveryZone[]
 }
 
 enum PrintSettingType {
@@ -113,17 +118,6 @@ model SystemConfig {
   updatedAt    DateTime @updatedAt
 }
 
-enum ExpenseCategory {
-  CLEANING
-  DEFAULT
-  INSTALLMENTS
-  KITCHEN
-  MARKETING
-  STAFF_SALARY
-  STAFF_UTILITY
-  UTILITY
-}
-
 enum ExpensePaymentMethod {
   CASH
   CREDIT
@@ -131,6 +125,21 @@ enum ExpensePaymentMethod {
   UPI
   CARD
   OTHER
+}
+
+model ExpenseCategory {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  status       Boolean    @default(true)
+  expenses     Expense[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId])
+  @@map("expense_categories")
 }
 
 model Expense {
@@ -141,7 +150,8 @@ model Expense {
   refNo             String?
   payeeName         String?
   description       String?
-  category          ExpenseCategory
+  categoryId        String
+  category          ExpenseCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   paymentMethod     ExpensePaymentMethod
   amount            Decimal              @db.Decimal(12, 2)
   createdByUserId   String
@@ -1015,6 +1025,11 @@ model PublicOrder {
   customerName    String
   customerMobile  String
   deliveryAddress String?
+  deliveryLat     Float?
+  deliveryLng     Float?
+  deliveryAmount  Decimal           @default(0) @db.Decimal(12, 2)
+  deliveryZoneId  String?
+  deliveryZone    DeliveryZone?     @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
   status          PublicOrderStatus @default(PENDING)
   totalAmount     Decimal           @db.Decimal(12, 2)
   remarks         String?
@@ -1022,6 +1037,21 @@ model PublicOrder {
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
+  @@index([restaurantId])
+}
+
+model DeliveryZone {
+  id             String        @id @default(cuid())
+  restaurantId   String
+  restaurant     Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name           String
+  deliveryAmount Decimal       @db.Decimal(12, 2)
+  points         Json
+  publicOrders   PublicOrder[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([restaurantId, name])
   @@index([restaurantId])
 }
 
