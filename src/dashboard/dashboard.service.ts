@@ -227,81 +227,81 @@ export class DashboardService {
       purchaseCreditSettlementAgg,
       monthlySalesSummary,
     ] = await Promise.all([
-        this.prisma.order.aggregate({
-          where: {
-            restaurantId,
-            orderType: OrderType.SALE,
-            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-            invoiceDate: dateRange,
-          },
-          _sum: { totalAmount: true, returnedAmount: true },
-        }),
-        this.prisma.expense.aggregate({
-          where: { restaurantId, expenseDate: dateRange },
-          _sum: { amount: true },
-        }),
-        this.prisma.purchase.aggregate({
-          where: { restaurantId, receiveDate: dateRange },
-          _sum: { subTotal: true },
-        }),
-        this.prisma.order.findMany({
-          where: {
-            restaurantId,
-            orderType: OrderType.SALE,
-            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-            paymentStatus: OrderPaymentStatus.CREDIT,
-            invoiceDate: dateRange,
-          },
-          select: {
-            totalAmount: true,
-            returnedAmount: true,
-            payments: { select: { amount: true } },
-          },
-        }),
-        this.prisma.order.aggregate({
-          where: {
-            restaurantId,
-            orderType: OrderType.SALE,
-            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-            paymentStatus: {
-              in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
-            },
-            invoiceDate: dateRange,
-          },
-          _sum: { totalAmount: true, returnedAmount: true },
-        }),
-        this.prisma.purchase.aggregate({
-          where: {
-            restaurantId,
-            receiveDate: dateRange,
-            paymentMethod: PurchasePaymentMethod.CASH,
-          },
-          _sum: { subTotal: true },
-        }),
-        this.prisma.orderAuditEvent.findMany({
-          where: {
-            restaurantId,
-            eventType: OrderAuditEventType.CREDIT_SETTLED,
-            createdAt: dateRange,
-          },
-          select: { payload: true },
-        }),
-        this.prisma.purchasePayment.aggregate({
-          where: {
-            createdAt: dateRange,
-            purchase: {
-              restaurantId,
-              paymentMethod: PurchasePaymentMethod.CREDIT,
-            },
-          },
-          _sum: { amount: true },
-        }),
-        this.buildMonthlySalesSummary(
+      this.prisma.order.aggregate({
+        where: {
           restaurantId,
-          query.startDate,
-          query.endDate,
-        ),
-      ]);
+          orderType: OrderType.SALE,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+          invoiceDate: dateRange,
+        },
+        _sum: { totalAmount: true, returnedAmount: true },
+      }),
+      this.prisma.expense.aggregate({
+        where: { restaurantId, expenseDate: dateRange },
+        _sum: { amount: true },
+      }),
+      this.prisma.purchase.aggregate({
+        where: { restaurantId, receiveDate: dateRange },
+        _sum: { subTotal: true },
+      }),
+      this.prisma.order.findMany({
+        where: {
+          restaurantId,
+          orderType: OrderType.SALE,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+          paymentStatus: OrderPaymentStatus.CREDIT,
+          invoiceDate: dateRange,
+        },
+        select: {
+          totalAmount: true,
+          returnedAmount: true,
+          payments: { select: { amount: true } },
+        },
+      }),
+      this.prisma.order.aggregate({
+        where: {
+          restaurantId,
+          orderType: OrderType.SALE,
+          status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+          paymentStatus: {
+            in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
+          },
+          invoiceDate: dateRange,
+        },
+        _sum: { totalAmount: true, returnedAmount: true },
+      }),
+      this.prisma.purchase.aggregate({
+        where: {
+          restaurantId,
+          receiveDate: dateRange,
+          paymentMethod: PurchasePaymentMethod.CASH,
+        },
+        _sum: { subTotal: true },
+      }),
+      this.prisma.orderAuditEvent.findMany({
+        where: {
+          restaurantId,
+          eventType: OrderAuditEventType.CREDIT_SETTLED,
+          createdAt: dateRange,
+        },
+        select: { payload: true },
+      }),
+      this.prisma.purchasePayment.aggregate({
+        where: {
+          createdAt: dateRange,
+          purchase: {
+            restaurantId,
+            paymentMethod: PurchasePaymentMethod.CREDIT,
+          },
+        },
+        _sum: { amount: true },
+      }),
+      this.buildMonthlySalesSummary(
+        restaurantId,
+        query.startDate,
+        query.endDate,
+      ),
+    ]);
 
     const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
     const totalRefunds = new Prisma.Decimal(salesAgg._sum.returnedAmount ?? 0);
@@ -318,7 +318,9 @@ export class DashboardService {
     );
     const plTotalSales = plGrossSales.sub(plTotalRefunds);
     const totalExpenses = new Prisma.Decimal(expensesAgg._sum.amount ?? 0);
-    const cashPurchases = new Prisma.Decimal(cashPurchasesAgg._sum.subTotal ?? 0);
+    const cashPurchases = new Prisma.Decimal(
+      cashPurchasesAgg._sum.subTotal ?? 0,
+    );
     const creditSettlement = creditSettledEvents.reduce((sum, event) => {
       const payload = event.payload as { amount?: number } | null;
       return sum.add(new Prisma.Decimal(payload?.amount ?? 0));

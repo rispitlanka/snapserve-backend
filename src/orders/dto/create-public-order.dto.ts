@@ -79,7 +79,10 @@ export class CreatePublicOrderDto {
   @IsString()
   restaurantId!: string;
 
-  @ApiProperty({ enum: MenuType, description: 'Order sale type (DINEIN, TAKE_AWAY, or DELIVERY)' })
+  @ApiProperty({
+    enum: MenuType,
+    description: 'Order sale type (DINEIN, TAKE_AWAY, or DELIVERY)',
+  })
   @IsEnum(MenuType)
   @IsIn([MenuType.DINEIN, MenuType.TAKE_AWAY, MenuType.DELIVERY])
   saleType!: MenuType;

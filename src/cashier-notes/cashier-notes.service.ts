@@ -69,9 +69,7 @@ export class CashierNotesService {
         ...(dto.title !== undefined
           ? { title: dto.title?.trim() || null }
           : {}),
-        ...(dto.content !== undefined
-          ? { content: dto.content.trim() }
-          : {}),
+        ...(dto.content !== undefined ? { content: dto.content.trim() } : {}),
       },
     });
   }

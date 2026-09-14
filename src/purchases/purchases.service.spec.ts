@@ -1,20 +1,35 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  Prisma,
-  PurchasePaymentMethod,
-  Role,
-} from '@prisma/client';
+import { Prisma, PurchasePaymentMethod, Role } from '@prisma/client';
+import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { PurchasesService } from './purchases.service';
+
+type PurchaseItemCreateLine = {
+  inventoryItemId: string;
+  itemName: string;
+  quantity: Prisma.Decimal;
+  description?: string | null;
+  purchasePrice: Prisma.Decimal;
+  sellingPrice: Prisma.Decimal;
+  total: Prisma.Decimal;
+};
+
+type PurchaseCreateDataWithItems = Omit<
+  Prisma.PurchaseCreateArgs['data'],
+  'subTotal' | 'items'
+> & {
+  subTotal: Prisma.Decimal;
+  items: { create: PurchaseItemCreateLine[] };
+};
 
 describe('PurchasesService - money precision', () => {
   let service: PurchasesService;
 
-  const mockActor = {
+  const mockActor: AuthUser = {
     sub: 'admin-1',
-    name: 'Admin',
     role: Role.RESTAURANT_ADMIN,
     restaurantId: 'rest-1',
+    registerId: null,
   };
 
   const mockPrismaService = {
@@ -28,8 +43,12 @@ describe('PurchasesService - money precision', () => {
       findFirst: jest.fn(),
       delete: jest.fn(),
     },
-    $transaction: jest.fn((promises) => Promise.all(promises)),
+    $transaction: jest.fn(),
   };
+
+  mockPrismaService.$transaction.mockImplementation(
+    (promises: Prisma.PrismaPromise<unknown>[]) => Promise.all(promises),
+  );
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -59,34 +78,43 @@ describe('PurchasesService - money precision', () => {
   }
 
   function captureCreateData() {
-    let capturedData: unknown;
-    mockPrismaService.purchase.create.mockImplementation(({ data }) => {
-      capturedData = data;
-      const items = data.items.create.map((line: Record<string, unknown>) => ({
-        ...line,
-        id: 'item-1',
-        purchaseId: 'purchase-1',
-        createdAt: new Date(),
-      }));
-      return Promise.resolve({
-        id: 'purchase-1',
-        restaurantId: 'rest-1',
-        supplierId: data.supplierId,
-        receiveDate: data.receiveDate,
-        creditDueDate: data.creditDueDate ?? null,
-        notes: data.notes ?? null,
-        refNo: data.refNo ?? null,
-        paymentMethod: data.paymentMethod,
-        paymentStatus: data.paymentStatus,
-        restaurantAdminId: data.restaurantAdminId,
-        subTotal: data.subTotal,
-        items,
-        payments: [],
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-    });
-    return () => capturedData as Record<string, unknown>;
+    let capturedData: PurchaseCreateDataWithItems | undefined;
+    mockPrismaService.purchase.create.mockImplementation(
+      (args: Prisma.PurchaseCreateArgs) => {
+        capturedData = args.data as PurchaseCreateDataWithItems;
+        const items = capturedData.items.create.map((line) => ({
+          ...line,
+          id: 'item-1',
+          purchaseId: 'purchase-1',
+          createdAt: new Date(),
+        }));
+        return Promise.resolve({
+          id: 'purchase-1',
+          restaurantId: 'rest-1',
+          supplierId: capturedData.supplierId,
+          receiveDate: capturedData.receiveDate,
+          creditDueDate: capturedData.creditDueDate ?? null,
+          notes: capturedData.notes ?? null,
+          refNo: capturedData.refNo ?? null,
+          paymentMethod: capturedData.paymentMethod,
+          paymentStatus: capturedData.paymentStatus,
+          restaurantAdminId: capturedData.restaurantAdminId,
+          subTotal: capturedData.subTotal,
+          items,
+          payments: [],
+          supplier: { id: 'supplier-1', name: 'Supplier' },
+          restaurantAdmin: { id: 'admin-1', name: 'Admin' },
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      },
+    );
+    return (): PurchaseCreateDataWithItems => {
+      if (!capturedData) {
+        throw new Error('purchase.create was not called');
+      }
+      return capturedData;
+    };
   }
 
   it('stores 3-decimal money fields for fractional qty × unit price', async () => {
@@ -117,15 +145,14 @@ describe('PurchasesService - money precision', () => {
     const data = getCreateData();
     expect(data.subTotal.toString()).toBe('0.037');
 
-    const line = (data.items as { create: Record<string, Prisma.Decimal>[] })
-      .create[0];
+    const line = data.items.create[0];
     expect(line.quantity.toString()).toBe('0.152');
     expect(line.purchasePrice.toString()).toBe('0.244');
     expect(line.total.toString()).toBe('0.037');
 
-    const paymentData = mockPrismaService.purchasePayment.create.mock
-      .calls[0][0].data;
-    expect(paymentData.amount.toString()).toBe('0.037');
+    const paymentCall = mockPrismaService.purchasePayment.create.mock
+      .calls[0] as [{ data: { amount: Prisma.Decimal } }];
+    expect(paymentCall[0].data.amount.toString()).toBe('0.037');
   });
 
   it('stores whole-number purchases with 3-decimal precision unchanged', async () => {
@@ -156,8 +183,7 @@ describe('PurchasesService - money precision', () => {
     const data = getCreateData();
     expect(data.subTotal.toString()).toBe('11520');
 
-    const line = (data.items as { create: Record<string, Prisma.Decimal>[] })
-      .create[0];
+    const line = data.items.create[0];
     expect(line.quantity.toString()).toBe('96');
     expect(line.purchasePrice.toString()).toBe('120');
     expect(line.total.toString()).toBe('11520');
@@ -197,8 +223,7 @@ describe('PurchasesService - money precision', () => {
     await service.postDraft(mockActor, 'draft-1');
 
     const data = getCreateData();
-    const line = (data.items as { create: Record<string, Prisma.Decimal>[] })
-      .create[0];
+    const line = data.items.create[0];
     expect(line.purchasePrice.toString()).toBe('0.244');
     expect(line.total.toString()).toBe('0.037');
     expect(data.subTotal.toString()).toBe('0.037');

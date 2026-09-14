@@ -20,6 +20,39 @@ import { SavePurchaseDraftDto } from './dto/save-purchase-draft.dto';
 const MONEY_DECIMAL_PLACES = 3;
 const MONEY_TOLERANCE = 0.001;
 
+const purchaseWithDetailsInclude = {
+  supplier: true,
+  restaurantAdmin: { select: { id: true, name: true } },
+  items: true,
+  payments: true,
+} satisfies Prisma.PurchaseInclude;
+
+type PurchaseWithDetails = Prisma.PurchaseGetPayload<{
+  include: typeof purchaseWithDetailsInclude;
+}>;
+
+const purchaseListInclude = {
+  supplier: true,
+  restaurantAdmin: { select: { id: true, name: true } },
+  items: true,
+  payments: {
+    include: {
+      registerAccount: { select: { closedAt: true } },
+    },
+    orderBy: { createdAt: 'asc' as const },
+  },
+} satisfies Prisma.PurchaseInclude;
+
+type PurchaseListRow = Prisma.PurchaseGetPayload<{
+  include: typeof purchaseListInclude;
+}>;
+
+type PurchaseListPayment = PurchaseListRow['payments'][number];
+type PurchaseListPaymentWithoutRegister = Omit<
+  PurchaseListPayment,
+  'registerAccount'
+>;
+
 @Injectable()
 export class PurchasesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -52,9 +85,9 @@ export class PurchasesService {
     return this.createPostedPurchase(actor, dto);
   }
 
-  async createDraft(actor: AuthUser, dto: SavePurchaseDraftDto) {
+  createDraft(actor: AuthUser, dto: SavePurchaseDraftDto) {
     const restaurantId = this.requireRestaurant(actor);
-    return (this.prisma as any).purchaseDraft.create({
+    return this.prisma.purchaseDraft.create({
       data: {
         restaurantId,
         restaurantAdminId: actor.sub,
@@ -65,7 +98,7 @@ export class PurchasesService {
 
   listDrafts(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
-    return (this.prisma as any).purchaseDraft.findMany({
+    return this.prisma.purchaseDraft.findMany({
       where: { restaurantId },
       orderBy: { updatedAt: 'desc' },
     });
@@ -73,7 +106,7 @@ export class PurchasesService {
 
   async getDraftById(actor: AuthUser, id: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const draft = await (this.prisma as any).purchaseDraft.findFirst({
+    const draft = await this.prisma.purchaseDraft.findFirst({
       where: { id, restaurantId },
     });
     if (!draft) {
@@ -84,14 +117,14 @@ export class PurchasesService {
 
   async updateDraft(actor: AuthUser, id: string, dto: SavePurchaseDraftDto) {
     const restaurantId = this.requireRestaurant(actor);
-    const existing = await (this.prisma as any).purchaseDraft.findFirst({
+    const existing = await this.prisma.purchaseDraft.findFirst({
       where: { id, restaurantId },
       select: { id: true },
     });
     if (!existing) {
       throw new NotFoundException('Purchase draft not found.');
     }
-    return (this.prisma as any).purchaseDraft.update({
+    return this.prisma.purchaseDraft.update({
       where: { id },
       data: {
         payload: (dto.payload ?? {}) as Prisma.InputJsonValue,
@@ -101,7 +134,7 @@ export class PurchasesService {
 
   async postDraft(actor: AuthUser, id: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const draft = await (this.prisma as any).purchaseDraft.findFirst({
+    const draft = await this.prisma.purchaseDraft.findFirst({
       where: { id, restaurantId },
     });
     if (!draft) {
@@ -110,7 +143,7 @@ export class PurchasesService {
 
     const dto = this.validateDraftPayloadForPosting(draft.payload);
     const purchase = await this.createPostedPurchase(actor, dto);
-    await (this.prisma as any).purchaseDraft.delete({
+    await this.prisma.purchaseDraft.delete({
       where: { id: draft.id },
     });
     return purchase;
@@ -192,14 +225,26 @@ export class PurchasesService {
         return value;
       };
       const descriptionValue = line.description;
+      let description: string | undefined;
+      if (descriptionValue === undefined || descriptionValue === null) {
+        description = undefined;
+      } else if (typeof descriptionValue === 'string') {
+        description = descriptionValue;
+      } else if (
+        typeof descriptionValue === 'number' &&
+        !Number.isNaN(descriptionValue)
+      ) {
+        description = String(descriptionValue);
+      } else {
+        throw new BadRequestException(
+          `items[${idx}].description must be a string or number.`,
+        );
+      }
       return {
         inventoryItemId: readLineString('inventoryItemId'),
         itemName: readLineString('itemName'),
         quantity: readLineNumber('quantity'),
-        description:
-          descriptionValue === undefined || descriptionValue === null
-            ? undefined
-            : String(descriptionValue),
+        description,
         purchasePrice: readLineNumber('purchasePrice'),
         sellingPrice: readLineNumber('sellingPrice'),
         total: readLineNumber('total'),
@@ -219,7 +264,10 @@ export class PurchasesService {
     };
   }
 
-  private async createPostedPurchase(actor: AuthUser, dto: CreatePurchaseDto) {
+  private async createPostedPurchase(
+    actor: AuthUser,
+    dto: CreatePurchaseDto,
+  ): Promise<PurchaseWithDetails> {
     const restaurantId = this.requireRestaurant(actor);
     const isCreditPurchase = dto.paymentMethod === PurchasePaymentMethod.CREDIT;
 
@@ -268,13 +316,11 @@ export class PurchasesService {
       );
     }
 
-    const purchase = (await this.prisma.purchase.create({
+    const purchase = await this.prisma.purchase.create({
       data: {
         restaurantId,
         supplierId: dto.supplierId,
         receiveDate: new Date(dto.receiveDate),
-        // creditDueDate is present in schema but TS types may be stale in some tools,
-        // so we cast the data to avoid overly strict structural checks.
         creditDueDate: dto.creditDueDate ? new Date(dto.creditDueDate) : null,
         notes: dto.notes,
         refNo: dto.refNo,
@@ -296,14 +342,9 @@ export class PurchasesService {
             total: this.roundMoney(line.total),
           })),
         },
-      } as any,
-      include: {
-        supplier: true,
-        restaurantAdmin: { select: { id: true, name: true } },
-        items: true,
-        payments: true,
       },
-    })) as any;
+      include: purchaseWithDetailsInclude,
+    });
 
     if (dto.paymentMethod === PurchasePaymentMethod.CASH && dto.subTotal > 0) {
       let registerAccountId: string | undefined;
@@ -385,20 +426,10 @@ export class PurchasesService {
     const purchases = await this.prisma.purchase
       .findMany({
         where: { restaurantId },
-        include: {
-          supplier: true,
-          restaurantAdmin: { select: { id: true, name: true } },
-          items: true,
-          payments: {
-            include: {
-              registerAccount: { select: { closedAt: true } },
-            },
-            orderBy: { createdAt: 'asc' },
-          },
-        },
+        include: purchaseListInclude,
         orderBy: { receiveDate: 'desc' },
       })
-      .then((rows) =>
+      .then((rows: PurchaseListRow[]) =>
         rows.map((p) => {
           const paidTotal = this.purchasePaidTotal(p.payments);
           const outstanding = new Prisma.Decimal(p.subTotal.toString()).sub(
@@ -406,15 +437,23 @@ export class PurchasesService {
           );
 
           // Check if register accounts associated with cash payments are closed.
-          const cashPayments = p.payments.filter((pay) => pay.method === 'CASH');
+          const cashPayments = p.payments.filter(
+            (pay) => pay.method === 'CASH',
+          );
           const isPurchaseRegisterClosed =
             cashPayments.length > 0 &&
             cashPayments.some(
-              (pay) => pay.registerAccount && pay.registerAccount.closedAt !== null,
+              (pay) =>
+                pay.registerAccount && pay.registerAccount.closedAt !== null,
             );
 
           // Remove registerAccount from the returned payment objects to keep payload identical to database schema
-          const cleanedPayments = p.payments.map(({ registerAccount, ...payRest }: any) => payRest);
+          const cleanedPayments: PurchaseListPaymentWithoutRegister[] =
+            p.payments.map((pay) => {
+              const { registerAccount, ...payRest } = pay;
+              void registerAccount;
+              return payRest;
+            });
 
           return {
             ...p,

@@ -13,6 +13,11 @@ import {
   MinLength,
   IsUrl,
 } from 'class-validator';
+import {
+  emptyStringToUndefined,
+  trimLowerString,
+  trimString,
+} from './dto-transform.util';
 
 export class CreateRestaurantDto {
   @ApiProperty({
@@ -20,7 +25,7 @@ export class CreateRestaurantDto {
       'Permanent business ID for this restaurant (cannot be changed later). Used as primary key.',
     example: 'rispit-downtown-01',
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsString()
   @MinLength(1)
   id!: string;
@@ -31,7 +36,7 @@ export class CreateRestaurantDto {
     example: 'Rispit Downtown',
     minLength: 2,
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsString()
   @MinLength(2)
   displayName!: string;
@@ -48,44 +53,44 @@ export class CreateRestaurantDto {
     description:
       'Logo image URL. Optional; if you send a "logo" file in multipart/form-data on POST /restaurants, that upload overrides this field.',
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   @IsUrl({ require_protocol: true })
   logoUrl?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   addressLine1?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   addressLine2?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   city?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   province?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   postalCode?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   country?: string;
@@ -94,9 +99,7 @@ export class CreateRestaurantDto {
     description: 'Primary contact phone (digits only, 10–15)',
     example: '9876543210',
   })
-  @Transform(({ value }) =>
-    value === '' || value === undefined || value === null ? undefined : value,
-  )
+  @Transform(({ value }) => emptyStringToUndefined(value))
   @IsOptional()
   @IsString()
   @Matches(/^[0-9]{10,15}$/, {
@@ -105,15 +108,13 @@ export class CreateRestaurantDto {
   mobileNumber?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
+  @Transform(({ value }) => trimLowerString(value))
   @IsOptional()
   @IsEmail()
   email?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   @IsUrl({ require_protocol: true })
@@ -123,7 +124,7 @@ export class CreateRestaurantDto {
     description:
       'Optional; cannot be changed by restaurant admin after creation (super admin only).',
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   businessRegistrationNumber?: string;
@@ -132,7 +133,7 @@ export class CreateRestaurantDto {
     description:
       'Optional; cannot be changed by restaurant admin after creation (super admin only).',
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   taxId?: string;
@@ -149,7 +150,7 @@ export class CreateRestaurantDto {
     description: 'HEX brand color of the restaurant',
     example: '#ff0000',
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   brandColor?: string;
@@ -167,7 +168,10 @@ export class CreateRestaurantDto {
   @IsBoolean()
   serviceChargeEnabled?: boolean;
 
-  @ApiPropertyOptional({ enum: ServiceChargeType, default: ServiceChargeType.PERCENTAGE })
+  @ApiPropertyOptional({
+    enum: ServiceChargeType,
+    default: ServiceChargeType.PERCENTAGE,
+  })
   @IsOptional()
   @IsEnum(ServiceChargeType)
   serviceChargeType?: ServiceChargeType;

@@ -171,9 +171,19 @@ export class RestaurantsService {
         ...(dto.imagePreviewOnPosScreen !== undefined
           ? { imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen }
           : {}),
-        ...(dto.serviceChargeEnabled !== undefined ? { serviceChargeEnabled: dto.serviceChargeEnabled } : {}),
-        ...(dto.serviceChargeType !== undefined ? { serviceChargeType: dto.serviceChargeType } : {}),
-        ...(dto.serviceChargeValue !== undefined ? { serviceChargeValue: new Prisma.Decimal(dto.serviceChargeValue.toFixed(2)) } : {}),
+        ...(dto.serviceChargeEnabled !== undefined
+          ? { serviceChargeEnabled: dto.serviceChargeEnabled }
+          : {}),
+        ...(dto.serviceChargeType !== undefined
+          ? { serviceChargeType: dto.serviceChargeType }
+          : {}),
+        ...(dto.serviceChargeValue !== undefined
+          ? {
+              serviceChargeValue: new Prisma.Decimal(
+                dto.serviceChargeValue.toFixed(2),
+              ),
+            }
+          : {}),
       },
     });
   }
@@ -222,11 +232,25 @@ export class RestaurantsService {
         ...(dto.imagePreviewOnPosScreen !== undefined
           ? { imagePreviewOnPosScreen: dto.imagePreviewOnPosScreen }
           : {}),
-        ...(dto.serviceChargeEnabled !== undefined ? { serviceChargeEnabled: dto.serviceChargeEnabled } : {}),
-        ...(dto.serviceChargeType !== undefined ? { serviceChargeType: dto.serviceChargeType } : {}),
-        ...(dto.serviceChargeValue !== undefined ? { serviceChargeValue: new Prisma.Decimal(dto.serviceChargeValue.toFixed(2)) } : {}),
-        ...(dto.deliveryLat !== undefined ? { deliveryLat: dto.deliveryLat } : {}),
-        ...(dto.deliveryLng !== undefined ? { deliveryLng: dto.deliveryLng } : {}),
+        ...(dto.serviceChargeEnabled !== undefined
+          ? { serviceChargeEnabled: dto.serviceChargeEnabled }
+          : {}),
+        ...(dto.serviceChargeType !== undefined
+          ? { serviceChargeType: dto.serviceChargeType }
+          : {}),
+        ...(dto.serviceChargeValue !== undefined
+          ? {
+              serviceChargeValue: new Prisma.Decimal(
+                dto.serviceChargeValue.toFixed(2),
+              ),
+            }
+          : {}),
+        ...(dto.deliveryLat !== undefined
+          ? { deliveryLat: dto.deliveryLat }
+          : {}),
+        ...(dto.deliveryLng !== undefined
+          ? { deliveryLng: dto.deliveryLng }
+          : {}),
       },
     });
   }
@@ -412,8 +436,12 @@ export class RestaurantsService {
         ...(dto.deliveryEnabled !== undefined
           ? { deliveryEnabled: dto.deliveryEnabled }
           : {}),
-        ...(dto.deliveryLat !== undefined ? { deliveryLat: dto.deliveryLat } : {}),
-        ...(dto.deliveryLng !== undefined ? { deliveryLng: dto.deliveryLng } : {}),
+        ...(dto.deliveryLat !== undefined
+          ? { deliveryLat: dto.deliveryLat }
+          : {}),
+        ...(dto.deliveryLng !== undefined
+          ? { deliveryLng: dto.deliveryLng }
+          : {}),
       },
       select: {
         id: true,
@@ -487,7 +515,11 @@ export class RestaurantsService {
               }
             : {}),
           ...(dto.points !== undefined
-            ? { points: normalizeZonePoints(dto.points, { requireClosed: true }) as Prisma.InputJsonValue }
+            ? {
+                points: normalizeZonePoints(dto.points, {
+                  requireClosed: true,
+                }) as Prisma.InputJsonValue,
+              }
             : {}),
         },
       });

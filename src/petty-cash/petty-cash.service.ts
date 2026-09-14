@@ -4,7 +4,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import {
+  PettyCashEntryType as PrismaPettyCashEntryType,
+  Prisma,
+  Role,
+} from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { SetOpeningBalanceDto } from './dto/set-opening-balance.dto';
@@ -14,6 +18,12 @@ import {
   PettyCashReimbursementSource,
 } from './dto/create-entry.dto';
 import { UpdatePettyCashEntryDto } from './dto/update-entry.dto';
+
+type PettyCashEntryWithSession = Prisma.PettyCashEntryGetPayload<{
+  include: {
+    session: { select: { endedAt: true } };
+  };
+}>;
 
 @Injectable()
 export class PettyCashService {
@@ -63,7 +73,7 @@ export class PettyCashService {
       dto.registerId,
     );
 
-    const existing = await (this.prisma as any).pettyCashOpening.findFirst({
+    const existing = await this.prisma.pettyCashOpening.findFirst({
       where: { restaurantId, registerId },
       select: { id: true },
     });
@@ -73,7 +83,7 @@ export class PettyCashService {
       );
     }
 
-    return (this.prisma as any).pettyCashOpening.create({
+    return this.prisma.pettyCashOpening.create({
       data: {
         restaurantId,
         registerId,
@@ -86,7 +96,7 @@ export class PettyCashService {
   async getSummary(actor: AuthUser, registerId: string) {
     const { restaurantId } = await this.requireRegister(actor, registerId);
 
-    const opening = await (this.prisma as any).pettyCashOpening.findFirst({
+    const opening = await this.prisma.pettyCashOpening.findFirst({
       where: { restaurantId, registerId },
     });
     if (!opening) {
@@ -99,7 +109,7 @@ export class PettyCashService {
       };
     }
 
-    const entries = await (this.prisma as any).pettyCashEntry.findMany({
+    const entries = await this.prisma.pettyCashEntry.findMany({
       where: { restaurantId, registerId },
       select: { type: true, amount: true },
     });
@@ -109,7 +119,7 @@ export class PettyCashService {
     let totalExpenseAmount = new Prisma.Decimal(0);
     for (const e of entries) {
       const amt = new Prisma.Decimal(e.amount.toString());
-      if (e.type === PettyCashEntryType.EXPENSE) {
+      if (e.type === PrismaPettyCashEntryType.EXPENSE) {
         balance = balance.sub(amt);
         totalExpenseAmount = totalExpenseAmount.add(amt);
       } else {
@@ -134,7 +144,7 @@ export class PettyCashService {
     );
 
     // Make sure opening is set once before any entries
-    const opening = await (this.prisma as any).pettyCashOpening.findFirst({
+    const opening = await this.prisma.pettyCashOpening.findFirst({
       where: { restaurantId, registerId },
       select: { id: true },
     });
@@ -175,7 +185,7 @@ export class PettyCashService {
       }
     }
 
-    return (this.prisma as any).pettyCashEntry.create({
+    return this.prisma.pettyCashEntry.create({
       data: {
         restaurantId,
         registerId,
@@ -225,7 +235,7 @@ export class PettyCashService {
       select: { id: true },
     });
 
-    const entries = await (this.prisma as any).pettyCashEntry.findMany({
+    const entries = await this.prisma.pettyCashEntry.findMany({
       where: {
         restaurantId,
         registerId,
@@ -237,9 +247,9 @@ export class PettyCashService {
       orderBy: { date: 'asc' },
     });
 
-    const mappedEntries = entries.map((e: any) => {
-      const entryIsRegisterClosed = e.session ? e.session.endedAt !== null : false;
+    const mappedEntries = entries.map((e: PettyCashEntryWithSession) => {
       const { session, ...rest } = e;
+      const entryIsRegisterClosed = session ? session.endedAt !== null : false;
       return {
         ...rest,
         isRegisterClosed: entryIsRegisterClosed,
@@ -258,7 +268,7 @@ export class PettyCashService {
     dto: UpdatePettyCashEntryDto,
   ) {
     const restaurantId = this.requireRestaurant(actor);
-    const existing = await (this.prisma as any).pettyCashEntry.findFirst({
+    const existing = await this.prisma.pettyCashEntry.findFirst({
       where: { id: entryId, restaurantId },
       select: {
         id: true,
@@ -278,7 +288,7 @@ export class PettyCashService {
       );
     }
 
-    const data: Record<string, unknown> = {};
+    const data: Prisma.PettyCashEntryUpdateInput = {};
     if (dto.date !== undefined) {
       data.date = new Date(dto.date);
     }
@@ -304,7 +314,7 @@ export class PettyCashService {
       data.reimbursementRegisterId = dto.reimbursementRegisterId;
     }
 
-    return (this.prisma as any).pettyCashEntry.update({
+    return this.prisma.pettyCashEntry.update({
       where: { id: entryId },
       data,
     });
@@ -312,7 +322,7 @@ export class PettyCashService {
 
   async deleteEntry(actor: AuthUser, entryId: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const existing = await (this.prisma as any).pettyCashEntry.findFirst({
+    const existing = await this.prisma.pettyCashEntry.findFirst({
       where: { id: entryId, restaurantId },
       select: { id: true, createdById: true },
     });
@@ -326,7 +336,7 @@ export class PettyCashService {
       );
     }
 
-    await (this.prisma as any).pettyCashEntry.delete({
+    await this.prisma.pettyCashEntry.delete({
       where: { id: entryId },
     });
     return { success: true };

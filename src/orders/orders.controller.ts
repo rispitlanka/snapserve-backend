@@ -84,7 +84,7 @@ export class OrdersController {
     summary:
       'Update an existing draft order. Replaces lines, restores old inventory, and deducts new inventory.',
   })
-  @Roles(Role.CASHIER,Role.WAITER)
+  @Roles(Role.CASHIER, Role.WAITER)
   @Patch(':id')
   update(
     @CurrentUser() actor: AuthUser,

@@ -4,11 +4,24 @@ import { Role } from '@prisma/client';
 import { JwtStrategy } from './jwt.strategy';
 import { PrismaService } from '../prisma/prisma.service';
 
+type RefreshSessionFindFirstArgs = {
+  where: {
+    userId: string;
+    registerId: string;
+    revokedAt: null;
+  };
+};
+
 describe('JwtStrategy', () => {
+  const mockRefreshSessionFindFirst = jest.fn<
+    Promise<{ id: string } | null>,
+    [RefreshSessionFindFirstArgs]
+  >();
+
   const mockPrisma = {
     user: { findUnique: jest.fn() },
     register: { findUnique: jest.fn() },
-    refreshSession: { findFirst: jest.fn() },
+    refreshSession: { findFirst: mockRefreshSessionFindFirst },
   };
 
   const configService = {
@@ -39,7 +52,7 @@ describe('JwtStrategy', () => {
       isActive: true,
       occupiedBySession: null,
     });
-    mockPrisma.refreshSession.findFirst.mockResolvedValue(null);
+    mockRefreshSessionFindFirst.mockResolvedValue(null);
 
     await expect(
       strategy.validate({
@@ -50,15 +63,13 @@ describe('JwtStrategy', () => {
       }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
 
-    expect(mockPrisma.refreshSession.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          userId: 'waiter-1',
-          registerId: 'reg-old',
-          revokedAt: null,
-        }),
-      }),
-    );
+    expect(mockRefreshSessionFindFirst).toHaveBeenCalledTimes(1);
+    const findFirstCall = mockRefreshSessionFindFirst.mock.calls[0]?.[0];
+    expect(findFirstCall?.where).toEqual({
+      userId: 'waiter-1',
+      registerId: 'reg-old',
+      revokedAt: null,
+    });
   });
 
   it('accepts a waiter token bound to the current register session', async () => {
@@ -75,7 +86,7 @@ describe('JwtStrategy', () => {
       isActive: true,
       occupiedBySession: null,
     });
-    mockPrisma.refreshSession.findFirst.mockResolvedValue({ id: 'sess-1' });
+    mockRefreshSessionFindFirst.mockResolvedValue({ id: 'sess-1' });
 
     await expect(
       strategy.validate({

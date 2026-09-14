@@ -12,6 +12,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { trimString } from '../../common/utils/dto-transform.util';
 
 export class CreateMenuItemVariantPriceDto {
   @ApiProperty({ description: 'Variant id' })
@@ -42,7 +43,7 @@ export class CreateMenuItemDto {
     example: 'menu-chicken-biryani',
   })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsString()
   @MinLength(1)
   id?: string;

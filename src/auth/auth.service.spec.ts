@@ -10,31 +10,75 @@ jest.mock('bcrypt', () => ({
   compare: jest.fn(),
 }));
 
+type RefreshSessionUpdateManyArgs = {
+  where: {
+    userId?: string;
+    tokenHash?: string;
+    revokedAt: null;
+  };
+  data: { revokedAt: Date };
+};
+
+type RefreshSessionCreateArgs = {
+  data: {
+    userId: string;
+    registerId: string;
+  };
+};
+
+type MockPrismaClient = {
+  user: { findFirst: jest.Mock };
+  register: { findFirst: jest.Mock };
+  refreshSession: {
+    create: typeof mockRefreshSessionCreate;
+    updateMany: typeof mockRefreshSessionUpdateMany;
+    findUnique: jest.Mock;
+    count: jest.Mock;
+  };
+  cashierRegisterSession: {
+    findMany: jest.Mock;
+    updateMany: jest.Mock;
+  };
+  restaurant: { findUnique: jest.Mock };
+  systemConfig: { findUnique: jest.Mock };
+  $transaction: jest.Mock;
+};
+
+const mockRefreshSessionUpdateMany = jest.fn<
+  Promise<{ count: number }>,
+  [RefreshSessionUpdateManyArgs]
+>();
+const mockRefreshSessionCreate = jest.fn<
+  Promise<{ id: string }>,
+  [RefreshSessionCreateArgs]
+>();
+
+const mockPrisma: MockPrismaClient = {
+  user: { findFirst: jest.fn() },
+  register: { findFirst: jest.fn() },
+  refreshSession: {
+    create: mockRefreshSessionCreate,
+    updateMany: mockRefreshSessionUpdateMany,
+    findUnique: jest.fn(),
+    count: jest.fn(),
+  },
+  cashierRegisterSession: {
+    findMany: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  restaurant: { findUnique: jest.fn() },
+  systemConfig: { findUnique: jest.fn() },
+  $transaction: jest.fn(),
+};
+
+mockPrisma.$transaction.mockImplementation(
+  (fn: (tx: MockPrismaClient) => unknown) => fn(mockPrisma),
+);
+
 describe('AuthService', () => {
   let service: AuthService;
 
-  const mockPrisma = {
-    user: { findFirst: jest.fn() },
-    register: { findFirst: jest.fn() },
-    refreshSession: {
-      create: jest.fn(),
-      updateMany: jest.fn(),
-      findUnique: jest.fn(),
-      count: jest.fn(),
-    },
-    cashierRegisterSession: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
-    },
-    restaurant: { findUnique: jest.fn() },
-    systemConfig: { findUnique: jest.fn() },
-    $transaction: jest.fn(),
-  };
-
   beforeEach(async () => {
-    mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof mockPrisma) => unknown) =>
-      fn(mockPrisma),
-    );
     mockPrisma.restaurant.findUnique.mockResolvedValue({
       kotTemplate: null,
       billTemplate: null,
@@ -43,8 +87,8 @@ describe('AuthService', () => {
       kotTemplate: null,
       billTemplate: null,
     });
-    mockPrisma.refreshSession.updateMany.mockResolvedValue({ count: 1 });
-    mockPrisma.refreshSession.create.mockResolvedValue({ id: 'sess-new' });
+    mockRefreshSessionUpdateMany.mockResolvedValue({ count: 1 });
+    mockRefreshSessionCreate.mockResolvedValue({ id: 'sess-new' });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -63,8 +107,8 @@ describe('AuthService', () => {
 
     service = module.get(AuthService);
     jest.clearAllMocks();
-    mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof mockPrisma) => unknown) =>
-      fn(mockPrisma),
+    mockPrisma.$transaction.mockImplementation(
+      (fn: (tx: MockPrismaClient) => unknown) => fn(mockPrisma),
     );
     mockPrisma.restaurant.findUnique.mockResolvedValue({
       kotTemplate: null,
@@ -74,8 +118,8 @@ describe('AuthService', () => {
       kotTemplate: null,
       billTemplate: null,
     });
-    mockPrisma.refreshSession.updateMany.mockResolvedValue({ count: 1 });
-    mockPrisma.refreshSession.create.mockResolvedValue({ id: 'sess-new' });
+    mockRefreshSessionUpdateMany.mockResolvedValue({ count: 1 });
+    mockRefreshSessionCreate.mockResolvedValue({ id: 'sess-new' });
   });
 
   it('revokes prior waiter sessions when selecting a new register', async () => {
@@ -91,18 +135,18 @@ describe('AuthService', () => {
       'reg-2',
     );
 
-    expect(mockPrisma.refreshSession.updateMany).toHaveBeenCalledWith({
-      where: { userId: 'waiter-1', revokedAt: null },
-      data: { revokedAt: expect.any(Date) },
+    expect(mockRefreshSessionUpdateMany).toHaveBeenCalledTimes(1);
+    const revokeSessionsCall = mockRefreshSessionUpdateMany.mock.calls[0]?.[0];
+    expect(revokeSessionsCall?.where).toEqual({
+      userId: 'waiter-1',
+      revokedAt: null,
     });
-    expect(mockPrisma.refreshSession.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          userId: 'waiter-1',
-          registerId: 'reg-2',
-        }),
-      }),
-    );
+    expect(revokeSessionsCall?.data.revokedAt).toBeInstanceOf(Date);
+
+    expect(mockRefreshSessionCreate).toHaveBeenCalledTimes(1);
+    const createSessionCall = mockRefreshSessionCreate.mock.calls[0]?.[0];
+    expect(createSessionCall?.data.userId).toBe('waiter-1');
+    expect(createSessionCall?.data.registerId).toBe('reg-2');
     expect(result.registerId).toBe('reg-2');
     expect(result.requiresRegisterSelection).toBe(false);
   });
@@ -124,10 +168,11 @@ describe('AuthService', () => {
 
     expect(mockPrisma.refreshSession.count).toHaveBeenCalled();
     expect(mockPrisma.cashierRegisterSession.findMany).not.toHaveBeenCalled();
-    expect(mockPrisma.refreshSession.updateMany).toHaveBeenCalledWith({
-      where: { tokenHash: expect.any(String), revokedAt: null },
-      data: { revokedAt: expect.any(Date) },
-    });
+    expect(mockRefreshSessionUpdateMany).toHaveBeenCalledTimes(1);
+    const logoutCall = mockRefreshSessionUpdateMany.mock.calls[0]?.[0];
+    expect(typeof logoutCall?.where.tokenHash).toBe('string');
+    expect(logoutCall?.where.revokedAt).toBeNull();
+    expect(logoutCall?.data.revokedAt).toBeInstanceOf(Date);
   });
 
   it('matches restaurant id and user name case-insensitively on login', async () => {

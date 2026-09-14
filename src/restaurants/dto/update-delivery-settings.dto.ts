@@ -11,7 +11,8 @@ import {
 
 export class UpdateDeliverySettingsDto {
   @ApiPropertyOptional({
-    description: 'Whether customers can place delivery orders for this restaurant',
+    description:
+      'Whether customers can place delivery orders for this restaurant',
     example: true,
   })
   @IsOptional()

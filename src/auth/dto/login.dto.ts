@@ -3,8 +3,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class LoginDto {
   @ApiPropertyOptional({
-    description:
-      'Restaurant ID for restaurant-scoped login (case-insensitive)',
+    description: 'Restaurant ID for restaurant-scoped login (case-insensitive)',
     example: 'rispit-downtown-01',
   })
   @IsOptional()

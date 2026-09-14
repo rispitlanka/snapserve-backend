@@ -54,7 +54,8 @@ export class PublicOrdersController {
   }
 
   @ApiOperation({
-    summary: 'Check if any register of the restaurant is in use (occupied by a session)',
+    summary:
+      'Check if any register of the restaurant is in use (occupied by a session)',
   })
   @ApiQuery({ name: 'restaurantId', required: true, type: String })
   @Get('register-check')

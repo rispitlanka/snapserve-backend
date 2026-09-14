@@ -37,7 +37,8 @@ export class UpdateExpenseDto {
   categoryId?: string;
 
   @ApiPropertyOptional({
-    description: 'Category name or previous enum value. Used when categoryId is omitted.',
+    description:
+      'Category name or previous enum value. Used when categoryId is omitted.',
   })
   @IsOptional()
   @IsString()
