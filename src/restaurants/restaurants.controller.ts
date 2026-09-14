@@ -11,6 +11,8 @@ import {
   UploadedFile,
   UseGuards,
   UseInterceptors,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
 import { PrintTemplateType } from './dto/print-template-type.enum';
 import { UpsertPrintSettingsDto } from './dto/upsert-print-settings.dto';
@@ -182,10 +184,17 @@ export class RestaurantsController {
     summary:
       'Update public profile for current restaurant (restaurant admin only). Cannot change business id, type, or legal fields.',
     description:
-      'Also accepts deliveryLat and deliveryLng so the admin can save the restaurant pin. The delivery-zone map should center on this location.',
+      'Send only public profile fields (displayName or name, address, contact, branding, service charge, deliveryLat/deliveryLng). Extra fields from GET /restaurants/me (id, restaurantType, legal, loyalty, templates, timestamps, deliveryEnabled) are ignored.',
   })
   @Roles(Role.RESTAURANT_ADMIN)
   @Patch('me/profile')
+  @UsePipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: false,
+      transform: true,
+    }),
+  )
   updateProfile(
     @CurrentUser() actor: AuthUser,
     @Body() dto: UpdateRestaurantProfileDto,

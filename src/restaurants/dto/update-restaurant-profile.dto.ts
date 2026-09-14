@@ -31,6 +31,17 @@ export class UpdateRestaurantProfileDto {
   @MinLength(2)
   displayName?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Same as displayName. GET /restaurants/me returns this as `name`.',
+    minLength: 2,
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  name?: string;
+
   @ApiPropertyOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()

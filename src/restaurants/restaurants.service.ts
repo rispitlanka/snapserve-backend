@@ -197,7 +197,11 @@ export class RestaurantsService {
     return this.prisma.restaurant.update({
       where: { id: restaurantId },
       data: {
-        ...(dto.displayName !== undefined ? { name: dto.displayName } : {}),
+        ...(dto.displayName !== undefined
+          ? { name: dto.displayName }
+          : dto.name !== undefined
+            ? { name: dto.name }
+            : {}),
         ...(dto.logoUrl !== undefined ? { logoUrl: dto.logoUrl } : {}),
         ...(dto.addressLine1 !== undefined
           ? { addressLine1: dto.addressLine1 }
