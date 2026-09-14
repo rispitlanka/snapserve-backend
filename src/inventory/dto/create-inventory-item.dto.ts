@@ -12,6 +12,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { trimString } from '../../common/utils/dto-transform.util';
 
 export class CreateInventoryItemDto {
   @ApiPropertyOptional({
@@ -20,7 +21,7 @@ export class CreateInventoryItemDto {
     example: 'inv-tomato-grade-a',
   })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsString()
   @MinLength(1)
   id?: string;

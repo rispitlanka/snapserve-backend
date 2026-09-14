@@ -36,6 +36,25 @@ import { CreatePublicOrderDto } from './dto/create-public-order.dto';
 import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
 import { findInnermostZone } from '../restaurants/delivery-zone.util';
 
+const orderInclude = {
+  lines: { include: { addons: true } },
+  payments: true,
+  refunds: true,
+  extraCharges: true,
+  placedBy: { select: { id: true, name: true } },
+  receivedBy: { select: { id: true, name: true } },
+  waiter: { select: { id: true, name: true } },
+  wastedBy: { select: { id: true, name: true } },
+  closedBy: { select: { id: true, name: true } },
+  register: true,
+  table: true,
+  customer: true,
+} as const;
+
+type OrderWithDetails = Prisma.OrderGetPayload<{
+  include: typeof orderInclude;
+}>;
+
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -197,20 +216,7 @@ export class OrdersService {
     }
   }
 
-  private orderInclude = {
-    lines: { include: { addons: true } },
-    payments: true,
-    refunds: true,
-    extraCharges: true,
-    placedBy: { select: { id: true, name: true } },
-    receivedBy: { select: { id: true, name: true } },
-    waiter: { select: { id: true, name: true } },
-    wastedBy: { select: { id: true, name: true } },
-    closedBy: { select: { id: true, name: true } },
-    register: true,
-    table: true,
-    customer: true,
-  } as const;
+  private orderInclude = orderInclude;
 
   private createAuditEventOp(
     orderId: string,
@@ -436,7 +442,10 @@ export class OrdersService {
     } else if (dto.saleType === MenuType.TAKE_AWAY) {
       deliveryCustomerName = dto.customerName?.trim() || null;
       deliveryCustomerMobile = dto.customerMobile?.trim() || null;
-    } else if (dto.tableId || (dto.waiterUserId && actor.role !== Role.WAITER)) {
+    } else if (
+      dto.tableId ||
+      (dto.waiterUserId && actor.role !== Role.WAITER)
+    ) {
       throw new BadRequestException(
         'tableId and waiterUserId are allowed only for dine-in orders.',
       );
@@ -1010,7 +1019,7 @@ export class OrdersService {
 
     let deliveryCustomerName = dto.customerName;
     let deliveryCustomerMobile = dto.customerMobile;
-    let deliveryAddress = dto.deliveryAddress;
+    const deliveryAddress = dto.deliveryAddress;
     let customerForLoyalty: {
       id: string;
       loyaltyPoints: Prisma.Decimal;
@@ -1030,7 +1039,7 @@ export class OrdersService {
       }
     }
 
-    let pointsUsed = new Prisma.Decimal(dto.loyaltyPointsUsed || 0);
+    const pointsUsed = new Prisma.Decimal(dto.loyaltyPointsUsed || 0);
     let pointsEarned = new Prisma.Decimal(0);
 
     const totalAmountDecimal = new Prisma.Decimal(dto.totalAmount.toFixed(2));
@@ -1294,7 +1303,8 @@ export class OrdersService {
           receivedByUserId,
           customerId: dto.customer?.id,
           customerName: deliveryCustomerName ?? dto.customer?.name ?? null,
-          customerMobile: deliveryCustomerMobile ?? dto.customer?.mobileNumber ?? null,
+          customerMobile:
+            deliveryCustomerMobile ?? dto.customer?.mobileNumber ?? null,
           ...(deliveryAddress ? { deliveryAddress } : {}),
           loyaltyPointsUsed: pointsUsed,
           loyaltyPointsEarned: pointsEarned,
@@ -1448,7 +1458,9 @@ export class OrdersService {
 
   listWaiterPendingOrders(actor: AuthUser) {
     if (actor.role !== Role.WAITER) {
-      throw new ForbiddenException('Only waiters can list waiter pending orders.');
+      throw new ForbiddenException(
+        'Only waiters can list waiter pending orders.',
+      );
     }
     const restaurantId = this.requireRestaurant(actor);
     return this.prisma.order.findMany({
@@ -1464,14 +1476,13 @@ export class OrdersService {
     });
   }
 
-  private mapSaleRow(s: any) {
+  private mapSaleRow(s: OrderWithDetails) {
     const extraChargeAmount = s.extraCharges.reduce(
-      (sum: any, e: any) => sum.add(new Prisma.Decimal(e.amount.toString())),
+      (sum, e) => sum.add(new Prisma.Decimal(e.amount.toString())),
       new Prisma.Decimal(0),
     );
     const lineDiscounts = s.lines.reduce(
-      (sum: any, line: any) =>
-        sum.add(new Prisma.Decimal(line.discount.toString())),
+      (sum, line) => sum.add(new Prisma.Decimal(line.discount.toString())),
       new Prisma.Decimal(0),
     );
 
@@ -1532,7 +1543,7 @@ export class OrdersService {
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });
-    return sales.map(this.mapSaleRow.bind(this));
+    return sales.map((s) => this.mapSaleRow(s));
   }
 
   async listPendingByRegisterId(registerId: string, restaurantId: string) {
@@ -1547,7 +1558,7 @@ export class OrdersService {
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });
-    return sales.map(this.mapSaleRow.bind(this));
+    return sales.map((s) => this.mapSaleRow(s));
   }
 
   async getById(actor: AuthUser, orderId: string) {
@@ -1594,7 +1605,7 @@ export class OrdersService {
       orderBy: { invoiceDate: 'desc' },
     });
 
-    return sales.map(this.mapSaleRow.bind(this));
+    return sales.map((s) => this.mapSaleRow(s));
   }
 
   async todayPaymentSummary(actor: AuthUser) {
@@ -2593,7 +2604,7 @@ export class OrdersService {
       new Prisma.Decimal(0),
     );
 
-    const seq = await (this.prisma as any).restaurant.update({
+    const seq = await this.prisma.restaurant.update({
       where: { id: restaurantId },
       data: { invoiceSequence: { increment: 1 } },
       select: { invoiceSequence: true },
@@ -2841,7 +2852,9 @@ export class OrdersService {
     }
 
     if (!dto.customerName || !dto.customerMobile) {
-      throw new BadRequestException('Customer name and mobile number are required.');
+      throw new BadRequestException(
+        'Customer name and mobile number are required.',
+      );
     }
 
     let deliveryAmount = 0;

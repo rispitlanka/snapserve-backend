@@ -6,9 +6,7 @@ import { UpdateMenuCategoryDto } from './dto/update-menu-category.dto';
 
 function formatValidationErrors(errors: ValidationError[]): string {
   return errors
-    .flatMap((err) =>
-      err.constraints ? Object.values(err.constraints) : [],
-    )
+    .flatMap((err) => (err.constraints ? Object.values(err.constraints) : []))
     .join('; ');
 }
 
@@ -29,7 +27,9 @@ function rawFromBody(body: Record<string, unknown>): unknown {
   if (body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
     return body.data;
   }
-  const { icon: _icon, data: _data, ...rest } = body;
+  const rest = { ...body };
+  delete rest.icon;
+  delete rest.data;
   return rest;
 }
 

@@ -1,12 +1,24 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { OrdersService } from './orders.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { Role, MenuType, OrderPaymentStatus, OrderStatus, InventoryMovementKind } from '@prisma/client';
+import {
+  Role,
+  MenuType,
+  OrderPaymentStatus,
+  OrderStatus,
+  InventoryMovementKind,
+} from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import type { AuthUser } from '../common/types/auth-user.type';
+
+function lastMockCallFirstArg(mockFn: {
+  mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> };
+}): unknown {
+  return mockFn.mock.calls.at(-1)?.[0];
+}
 
 describe('OrdersService - Variant-Specific Ingredients', () => {
   let service: OrdersService;
-  let prisma: PrismaService;
 
   const mockPrismaService = {
     register: {
@@ -66,13 +78,17 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       create: jest.fn(),
       updateMany: jest.fn(),
     },
-    $transaction: jest.fn((arg) => {
-      if (typeof arg === 'function') {
-        return arg(mockPrismaService);
-      }
-      return Promise.all(arg);
-    }),
+    $transaction: jest.fn(),
   };
+
+  mockPrismaService.$transaction.mockImplementation((arg: unknown) => {
+    if (typeof arg === 'function') {
+      return (arg as (tx: typeof mockPrismaService) => unknown)(
+        mockPrismaService,
+      );
+    }
+    return Promise.all(arg as Promise<unknown>[]);
+  });
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -86,7 +102,6 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     }).compile();
 
     service = module.get<OrdersService>(OrdersService);
-    prisma = module.get<PrismaService>(PrismaService);
   });
 
   afterEach(() => {
@@ -138,14 +153,18 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
         endedAt: null,
       },
     });
-    mockPrismaService.registerAccount.findFirst.mockResolvedValue({ id: 'reg-acc-1' });
+    mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+      id: 'reg-acc-1',
+    });
     mockPrismaService.user.findFirst.mockResolvedValue({ id: 'user-123' });
     mockPrismaService.restaurant.findUnique.mockResolvedValue({
       loyaltyEnabled: false,
       loyaltyMargin: 0,
       loyaltyPercentage: 0,
     });
-    mockPrismaService.restaurant.update.mockResolvedValue({ invoiceSequence: 100 });
+    mockPrismaService.restaurant.update.mockResolvedValue({
+      invoiceSequence: 100,
+    });
 
     // Mock MenuItem with variant-specific ingredients matching by variantId (foreign key)
     mockPrismaService.menuItem.findFirst.mockResolvedValue({
@@ -159,7 +178,10 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           id: 'miv-cheese-primary-key',
           variantId: 'variant-cheese-foreign-key',
           ingredients: [
-            { inventoryItemId: 'ing-cheese', quantity: new Prisma.Decimal('2.0000') },
+            {
+              inventoryItemId: 'ing-cheese',
+              quantity: new Prisma.Decimal('2.0000'),
+            },
           ],
         },
       ],
@@ -167,8 +189,16 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
 
     // Mock inventory check
     mockPrismaService.inventoryItem.findMany.mockResolvedValue([
-      { id: 'ing-bun', name: 'Bun', currentStock: new Prisma.Decimal('10.0000') },
-      { id: 'ing-cheese', name: 'Cheese', currentStock: new Prisma.Decimal('10.0000') },
+      {
+        id: 'ing-bun',
+        name: 'Bun',
+        currentStock: new Prisma.Decimal('10.0000'),
+      },
+      {
+        id: 'ing-cheese',
+        name: 'Cheese',
+        currentStock: new Prisma.Decimal('10.0000'),
+      },
     ]);
 
     // Mock order creation result
@@ -240,14 +270,18 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
         endedAt: null,
       },
     });
-    mockPrismaService.registerAccount.findFirst.mockResolvedValue({ id: 'reg-acc-1' });
+    mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+      id: 'reg-acc-1',
+    });
     mockPrismaService.user.findFirst.mockResolvedValue({ id: 'user-123' });
     mockPrismaService.restaurant.findUnique.mockResolvedValue({
       loyaltyEnabled: false,
       loyaltyMargin: 0,
       loyaltyPercentage: 0,
     });
-    mockPrismaService.restaurant.update.mockResolvedValue({ invoiceSequence: 100 });
+    mockPrismaService.restaurant.update.mockResolvedValue({
+      invoiceSequence: 100,
+    });
 
     // Mock MenuItem with variant-specific ingredients matching by primary key id
     mockPrismaService.menuItem.findFirst.mockResolvedValue({
@@ -261,7 +295,10 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           id: 'miv-cheese-primary-key',
           variantId: 'variant-cheese-foreign-key',
           ingredients: [
-            { inventoryItemId: 'ing-cheese', quantity: new Prisma.Decimal('2.0000') },
+            {
+              inventoryItemId: 'ing-cheese',
+              quantity: new Prisma.Decimal('2.0000'),
+            },
           ],
         },
       ],
@@ -269,8 +306,16 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
 
     // Mock inventory check
     mockPrismaService.inventoryItem.findMany.mockResolvedValue([
-      { id: 'ing-bun', name: 'Bun', currentStock: new Prisma.Decimal('10.0000') },
-      { id: 'ing-cheese', name: 'Cheese', currentStock: new Prisma.Decimal('10.0000') },
+      {
+        id: 'ing-bun',
+        name: 'Bun',
+        currentStock: new Prisma.Decimal('10.0000'),
+      },
+      {
+        id: 'ing-cheese',
+        name: 'Cheese',
+        currentStock: new Prisma.Decimal('10.0000'),
+      },
     ]);
 
     // Mock order creation result
@@ -325,14 +370,18 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
         restaurantId: 'rest-123',
         occupiedBySession: { cashierUserId: 'user-123', endedAt: null },
       });
-      mockPrismaService.registerAccount.findFirst.mockResolvedValue({ id: 'reg-acc-1' });
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+        id: 'reg-acc-1',
+      });
       mockPrismaService.user.findFirst.mockResolvedValue({ id: 'user-123' });
       mockPrismaService.restaurant.findUnique.mockResolvedValue({
         loyaltyEnabled: false,
         loyaltyMargin: 0,
         loyaltyPercentage: 0,
       });
-      mockPrismaService.restaurant.update.mockResolvedValue({ invoiceSequence: 101 });
+      mockPrismaService.restaurant.update.mockResolvedValue({
+        invoiceSequence: 101,
+      });
 
       const createdOrder = {
         id: 'order-124',
@@ -344,14 +393,21 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
 
       const result = await service.create(mockActor, mockDto);
       expect(result.order).toEqual(createdOrder);
-      expect(mockPrismaService.order.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            customerName: null,
-            customerMobile: null,
-          }),
-        }),
-      );
+      expect(mockPrismaService.order.create).toHaveBeenCalledTimes(1);
+      const createArgs = lastMockCallFirstArg(
+        mockPrismaService.order.create,
+      ) as
+        | {
+            data: {
+              customerName: string | null;
+              customerMobile: string | null;
+            };
+          }
+        | undefined;
+      expect(createArgs?.data).toMatchObject({
+        customerName: null,
+        customerMobile: null,
+      });
     });
 
     it('should throw BadRequestException if deliveryAddress is missing for DELIVERY', async () => {
@@ -381,11 +437,13 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
         restaurantId: 'rest-123',
         occupiedBySession: { cashierUserId: 'user-123', endedAt: null },
       });
-      mockPrismaService.registerAccount.findFirst.mockResolvedValue({ id: 'reg-acc-1' });
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+        id: 'reg-acc-1',
+      });
 
-      await expect(
-        service.create(mockActor, mockDto),
-      ).rejects.toThrow('deliveryAddress is required for delivery orders.');
+      await expect(service.create(mockActor, mockDto)).rejects.toThrow(
+        'deliveryAddress is required for delivery orders.',
+      );
     });
   });
 
@@ -471,14 +529,16 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
 
       expect(result.order).toEqual(createdOrder);
       expect(mockPrismaService.customer.upsert).not.toHaveBeenCalled();
-      expect(mockPrismaService.order.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            customerName: 'Alice',
-            customerMobile: null,
-          }),
-        }),
-      );
+      expect(mockPrismaService.order.create).toHaveBeenCalledTimes(1);
+      const waiterCreateArgs = lastMockCallFirstArg(
+        mockPrismaService.order.create,
+      ) as
+        | { data: { customerName: string; customerMobile: string | null } }
+        | undefined;
+      expect(waiterCreateArgs?.data).toMatchObject({
+        customerName: 'Alice',
+        customerMobile: null,
+      });
     });
 
     it('should create a pending order routed to the selected register', async () => {
@@ -527,19 +587,31 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       const result = await service.createWaiterOrder(waiterActor, waiterDto);
 
       expect(result.order).toEqual(createdOrder);
-      expect(mockPrismaService.order.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            paymentStatus: OrderPaymentStatus.PENDING,
-            waiterUserId: 'waiter-1',
-            placedByUserId: 'waiter-1',
-            registerId: 'reg-456',
-            customerName: 'Alice',
-            customerMobile: '0771234567',
-            status: OrderStatus.OPEN,
-          }),
-        }),
-      );
+      expect(mockPrismaService.order.create).toHaveBeenCalledTimes(1);
+      const pendingWaiterCreateArgs = lastMockCallFirstArg(
+        mockPrismaService.order.create,
+      ) as
+        | {
+            data: {
+              paymentStatus: OrderPaymentStatus;
+              waiterUserId: string;
+              placedByUserId: string;
+              registerId: string;
+              customerName: string;
+              customerMobile: string;
+              status: OrderStatus;
+            };
+          }
+        | undefined;
+      expect(pendingWaiterCreateArgs?.data).toMatchObject({
+        paymentStatus: OrderPaymentStatus.PENDING,
+        waiterUserId: 'waiter-1',
+        placedByUserId: 'waiter-1',
+        registerId: 'reg-456',
+        customerName: 'Alice',
+        customerMobile: '0771234567',
+        status: OrderStatus.OPEN,
+      });
     });
   });
 
@@ -567,19 +639,25 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       const result = await service.listWaiterPendingOrders(waiterActor);
 
       expect(result).toEqual(rows);
-      expect(mockPrismaService.order.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            restaurantId: 'rest-123',
-            paymentStatus: OrderPaymentStatus.PENDING,
-            status: OrderStatus.OPEN,
-            OR: [
-              { waiterUserId: 'waiter-1' },
-              { placedByUserId: 'waiter-1' },
-            ],
-          }),
-        }),
-      );
+      expect(mockPrismaService.order.findMany).toHaveBeenCalledTimes(1);
+      const findManyArgs = lastMockCallFirstArg(
+        mockPrismaService.order.findMany,
+      ) as
+        | {
+            where: {
+              restaurantId: string;
+              paymentStatus: OrderPaymentStatus;
+              status: OrderStatus;
+              OR: Array<{ waiterUserId: string } | { placedByUserId: string }>;
+            };
+          }
+        | undefined;
+      expect(findManyArgs?.where).toMatchObject({
+        restaurantId: 'rest-123',
+        paymentStatus: OrderPaymentStatus.PENDING,
+        status: OrderStatus.OPEN,
+        OR: [{ waiterUserId: 'waiter-1' }, { placedByUserId: 'waiter-1' }],
+      });
     });
   });
 
@@ -599,7 +677,9 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
 
     it('should successfully create a public order for DINEIN', async () => {
-      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+      });
       const mockCreatedOrder = { id: 'pub-order-dinein' };
       mockPrismaService.publicOrder.create.mockResolvedValue(mockCreatedOrder);
 
@@ -643,7 +723,9 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
 
     it('should throw BadRequestException if customerName is missing', async () => {
-      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+      });
       await expect(
         service.createPublicOrder({
           restaurantId: 'rest-123',
@@ -696,7 +778,9 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
 
     it('should successfully create a public order for TAKE_AWAY without deliveryAddress', async () => {
-      mockPrismaService.restaurant.findUnique.mockResolvedValue({ id: 'rest-123' });
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+      });
       const mockCreatedOrder = { id: 'pub-order-123' };
       mockPrismaService.publicOrder.create.mockResolvedValue(mockCreatedOrder);
 
@@ -791,25 +875,34 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
         ],
       });
 
-      expect(mockPrismaService.publicOrder.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            deliveryZoneId: 'inner',
-            deliveryLat: 9.66,
-            deliveryLng: 80.03,
-            deliveryAmount: new Prisma.Decimal('200.00'),
-            totalAmount: new Prisma.Decimal('220.00'),
-          }),
-        }),
-      );
+      expect(mockPrismaService.publicOrder.create).toHaveBeenCalledTimes(1);
+      const publicOrderCreateArgs = lastMockCallFirstArg(
+        mockPrismaService.publicOrder.create,
+      ) as
+        | {
+            data: {
+              deliveryZoneId: string;
+              deliveryLat: number;
+              deliveryLng: number;
+              deliveryAmount: Prisma.Decimal;
+              totalAmount: Prisma.Decimal;
+            };
+          }
+        | undefined;
+      expect(publicOrderCreateArgs?.data).toMatchObject({
+        deliveryZoneId: 'inner',
+        deliveryLat: 9.66,
+        deliveryLng: 80.03,
+        deliveryAmount: new Prisma.Decimal('200.00'),
+        totalAmount: new Prisma.Decimal('220.00'),
+      });
     });
   });
 
   describe('voidOrder', () => {
     it('should successfully void an order, restore inventory/loyalty points, and delete payments/refunds', async () => {
-      const mockActor = {
+      const mockActor: AuthUser = {
         sub: 'user-123',
-        name: 'Cashier John',
         role: Role.CASHIER,
         restaurantId: 'rest-123',
         registerId: 'reg-456',
@@ -847,11 +940,11 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       };
       mockPrismaService.order.update.mockResolvedValue(updatedOrder);
 
-      const result = await service.voidOrder(mockActor as any, 'order-123');
+      const result = await service.voidOrder(mockActor, 'order-123');
 
       expect(result.status).toBe(OrderStatus.VOIDED);
       expect(result.paymentStatus).toBe(OrderPaymentStatus.PENDING);
-      
+
       // Verify that deleteMany was called for payments and refunds
       expect(mockPrismaService.orderPayment.deleteMany).toHaveBeenCalledWith({
         where: { orderId: 'order-123' },
@@ -861,8 +954,10 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       });
 
       // Verify customer updates / transactions
-      expect(mockPrismaService.customerLoyaltyTransaction.create).toHaveBeenCalled();
-      
+      expect(
+        mockPrismaService.customerLoyaltyTransaction.create,
+      ).toHaveBeenCalled();
+
       // Verify inventory restores
       expect(mockPrismaService.inventoryItem.update).toHaveBeenCalledWith({
         where: { id: 'item-1' },
@@ -887,7 +982,20 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           paymentStatus: OrderPaymentStatus.PENDING,
           returnedAmount: new Prisma.Decimal(0),
         },
-        include: expect.any(Object),
+        include: {
+          lines: { include: { addons: true } },
+          payments: true,
+          refunds: true,
+          extraCharges: true,
+          placedBy: { select: { id: true, name: true } },
+          receivedBy: { select: { id: true, name: true } },
+          waiter: { select: { id: true, name: true } },
+          wastedBy: { select: { id: true, name: true } },
+          closedBy: { select: { id: true, name: true } },
+          register: true,
+          table: true,
+          customer: true,
+        },
       });
     });
   });

@@ -8,7 +8,8 @@ export class CreateMenuCategoryDto {
   name!: string;
 
   @ApiPropertyOptional({
-    description: 'Category icon URL (set automatically when an icon file is uploaded)',
+    description:
+      'Category icon URL (set automatically when an icon file is uploaded)',
     example: 'https://res.cloudinary.com/demo/image/upload/starters.png',
   })
   @IsOptional()

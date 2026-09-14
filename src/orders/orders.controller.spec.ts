@@ -6,7 +6,6 @@ import type { AuthUser } from '../common/types/auth-user.type';
 
 describe('OrdersController', () => {
   let controller: OrdersController;
-  let service: OrdersService;
 
   const mockOrdersService = {
     listPendingPublicOrders: jest.fn(),
@@ -44,7 +43,6 @@ describe('OrdersController', () => {
     }).compile();
 
     controller = module.get<OrdersController>(OrdersController);
-    service = module.get<OrdersService>(OrdersService);
   });
 
   afterEach(() => {
@@ -78,7 +76,9 @@ describe('OrdersController', () => {
 
       const result = await controller.listPendingPublicOrders(mockActor);
 
-      expect(service.listPendingPublicOrders).toHaveBeenCalledWith(mockActor);
+      expect(mockOrdersService.listPendingPublicOrders).toHaveBeenCalledWith(
+        mockActor,
+      );
       expect(result).toEqual(mockOrders);
     });
   });
@@ -96,7 +96,9 @@ describe('OrdersController', () => {
 
       const result = await controller.listWaiterPendingOrders(mockActor);
 
-      expect(service.listWaiterPendingOrders).toHaveBeenCalledWith(mockActor);
+      expect(mockOrdersService.listWaiterPendingOrders).toHaveBeenCalledWith(
+        mockActor,
+      );
       expect(result).toEqual(mockOrders);
     });
   });
@@ -119,9 +121,15 @@ describe('OrdersController', () => {
       const created = { order: { id: 'order-1' }, warnings: [] };
       mockOrdersService.createWaiterOrder.mockResolvedValue(created);
 
-      const result = await controller.createWaiterOrder(mockActor, dto as never);
+      const result = await controller.createWaiterOrder(
+        mockActor,
+        dto as never,
+      );
 
-      expect(service.createWaiterOrder).toHaveBeenCalledWith(mockActor, dto);
+      expect(mockOrdersService.createWaiterOrder).toHaveBeenCalledWith(
+        mockActor,
+        dto,
+      );
       expect(result).toEqual(created);
     });
   });
@@ -150,7 +158,7 @@ describe('OrdersController', () => {
         'pub-order-123',
       );
 
-      expect(service.getPublicOrderById).toHaveBeenCalledWith(
+      expect(mockOrdersService.getPublicOrderById).toHaveBeenCalledWith(
         mockActor,
         'pub-order-123',
       );

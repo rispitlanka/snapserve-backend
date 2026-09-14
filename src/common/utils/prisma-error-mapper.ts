@@ -16,7 +16,6 @@ export function mapPrismaKnownRequestError(
   const { code, meta } = exception;
   const modelName = meta?.modelName as string | undefined;
   const target = (meta?.target as string[] | undefined) ?? [];
-  const fields = target.length ? target.join(', ') : 'unknown fields';
 
   switch (code) {
     case 'P2002': {

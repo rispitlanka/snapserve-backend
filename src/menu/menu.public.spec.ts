@@ -5,7 +5,6 @@ import { MenuService } from './menu.service';
 
 describe('PublicMenuController', () => {
   let controller: PublicMenuController;
-  let service: MenuService;
 
   const mockMenuService = {
     getPublicMenu: jest.fn(),
@@ -23,7 +22,6 @@ describe('PublicMenuController', () => {
     }).compile();
 
     controller = module.get<PublicMenuController>(PublicMenuController);
-    service = module.get<MenuService>(MenuService);
   });
 
   afterEach(() => {
@@ -66,7 +64,7 @@ describe('PublicMenuController', () => {
 
       const result = await controller.getPublicMenu('rest-123');
 
-      expect(service.getPublicMenu).toHaveBeenCalledWith('rest-123');
+      expect(mockMenuService.getPublicMenu).toHaveBeenCalledWith('rest-123');
       expect(result).toEqual(mockResult);
     });
 

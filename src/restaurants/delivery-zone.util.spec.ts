@@ -50,9 +50,9 @@ describe('delivery-zone.util', () => {
   });
 
   it('rejects an unclosed polygon when closing is required', () => {
-    expect(() =>
-      normalizeZonePoints(inner, { requireClosed: true }),
-    ).toThrow(BadRequestException);
+    expect(() => normalizeZonePoints(inner, { requireClosed: true })).toThrow(
+      BadRequestException,
+    );
   });
 
   it('rejects points outside Sri Lanka', () => {
@@ -81,12 +81,12 @@ describe('delivery-zone.util', () => {
       },
     ];
 
-    expect(
-      findInnermostZone({ lat: 9.66, lng: 80.03 }, zones)?.id,
-    ).toBe('inner');
-    expect(
-      findInnermostZone({ lat: 9.69, lng: 80.01 }, zones)?.id,
-    ).toBe('outer');
+    expect(findInnermostZone({ lat: 9.66, lng: 80.03 }, zones)?.id).toBe(
+      'inner',
+    );
+    expect(findInnermostZone({ lat: 9.69, lng: 80.01 }, zones)?.id).toBe(
+      'outer',
+    );
     expect(findInnermostZone({ lat: 9.5, lng: 80.01 }, zones)).toBeNull();
     expect(pointInPolygon({ lat: 9.66, lng: 80.03 }, inner)).toBe(true);
   });

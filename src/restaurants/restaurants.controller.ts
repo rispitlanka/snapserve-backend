@@ -11,8 +11,6 @@ import {
   UploadedFile,
   UseGuards,
   UseInterceptors,
-  UsePipes,
-  ValidationPipe,
 } from '@nestjs/common';
 import { PrintTemplateType } from './dto/print-template-type.enum';
 import { UpsertPrintSettingsDto } from './dto/upsert-print-settings.dto';
@@ -35,7 +33,13 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CloudinaryService } from '../menu/cloudinary.service';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
-import { parseCreateRestaurantFromDataField } from './restaurant-form.util';
+import {
+  hasUpdateRestaurantPayload,
+  hasUpdateRestaurantProfilePayload,
+  parseCreateRestaurantFromDataField,
+  parseUpdateRestaurantFromBody,
+  parseUpdateRestaurantProfileFromBody,
+} from './restaurant-form.util';
 import { UpdateLoyaltySettingsDto } from './dto/update-loyalty-settings.dto';
 import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
@@ -184,21 +188,48 @@ export class RestaurantsController {
     summary:
       'Update public profile for current restaurant (restaurant admin only). Cannot change business id, type, or legal fields.',
     description:
-      'Send only public profile fields (displayName or name, address, contact, branding, service charge, deliveryLat/deliveryLng). Extra fields from GET /restaurants/me (id, restaurantType, legal, loyalty, templates, timestamps, deliveryEnabled) are ignored.',
+      'JSON body or multipart/form-data with field "data" (JSON of public profile fields) and optional field "logo" (image). Extra fields from GET /restaurants/me are ignored. If "logo" is sent, it is uploaded to Cloudinary and overrides logoUrl.',
+  })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        displayName: { type: 'string' },
+        logoUrl: { type: 'string' },
+        data: {
+          type: 'string',
+          description:
+            'Optional JSON string of profile fields when using multipart.',
+        },
+        logo: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional logo image file (PNG, JPEG, WebP, etc.)',
+        },
+      },
+    },
   })
   @Roles(Role.RESTAURANT_ADMIN)
-  @Patch('me/profile')
-  @UsePipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: false,
-      transform: true,
-    }),
+  @UseInterceptors(
+    FileInterceptor(RESTAURANT_LOGO_FIELD, restaurantLogoMulterOptions),
   )
-  updateProfile(
+  @Patch('me/profile')
+  async updateProfile(
     @CurrentUser() actor: AuthUser,
-    @Body() dto: UpdateRestaurantProfileDto,
+    @Body() body: Record<string, unknown>,
+    @UploadedFile() logo?: Express.Multer.File,
   ) {
+    const dto: UpdateRestaurantProfileDto =
+      parseUpdateRestaurantProfileFromBody(body ?? {});
+    if (logo) {
+      dto.logoUrl = await this.cloudinaryService.uploadRestaurantLogo(logo);
+    }
+    if (!hasUpdateRestaurantProfilePayload(dto)) {
+      throw new BadRequestException(
+        'Send at least one profile field or a logo file.',
+      );
+    }
     return this.restaurantsService.updateProfile(actor, dto);
   }
 
@@ -322,10 +353,48 @@ export class RestaurantsController {
   @ApiOperation({
     summary:
       'Update restaurant (super admin only). Can change any field including type and legal.',
+    description:
+      'JSON body or multipart/form-data with field "data" (JSON of UpdateRestaurantDto) and optional field "logo" (image). If "logo" is sent, it is uploaded to Cloudinary and overrides logoUrl.',
+  })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        displayName: { type: 'string' },
+        logoUrl: { type: 'string' },
+        data: {
+          type: 'string',
+          description:
+            'Optional JSON string of restaurant fields when using multipart.',
+        },
+        logo: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional logo image file (PNG, JPEG, WebP, etc.)',
+        },
+      },
+    },
   })
   @Roles(Role.SUPER_ADMIN)
+  @UseInterceptors(
+    FileInterceptor(RESTAURANT_LOGO_FIELD, restaurantLogoMulterOptions),
+  )
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateRestaurantDto) {
+  async update(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @UploadedFile() logo?: Express.Multer.File,
+  ) {
+    const dto: UpdateRestaurantDto = parseUpdateRestaurantFromBody(body ?? {});
+    if (logo) {
+      dto.logoUrl = await this.cloudinaryService.uploadRestaurantLogo(logo);
+    }
+    if (!hasUpdateRestaurantPayload(dto)) {
+      throw new BadRequestException(
+        'Send at least one restaurant field or a logo file.',
+      );
+    }
     return this.restaurantsService.update(id, dto);
   }
 

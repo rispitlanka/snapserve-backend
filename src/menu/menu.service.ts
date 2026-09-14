@@ -555,7 +555,7 @@ export class MenuService {
     );
     this.assertUnitMatchesInventory(inv.unit, dto.unit);
 
-    await (this.prisma as any).menuItemVariantIngredient.upsert({
+    await this.prisma.menuItemVariantIngredient.upsert({
       where: {
         menuItemVariantId_inventoryItemId: {
           menuItemVariantId: miv.id,

@@ -32,7 +32,6 @@ import { CreateAddonDto } from './dto/create-addon.dto';
 import { CloudinaryService } from './cloudinary.service';
 import { CreateVariantDto } from './dto/create-variant.dto';
 import { UpdateAddonDto } from './dto/update-addon.dto';
-import { UpdateMenuItemDto } from './dto/update-menu-item.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
 import {
   hasUpdateMenuCategoryPayload,
