@@ -232,7 +232,7 @@ export class RestaurantsController {
   @ApiOperation({
     summary: 'Create a delivery zone (restaurant admin only)',
     description:
-      'Draw a closed zone with 3 or 4 corners (A → B → C → A) on the Sri Lanka map, name it, and set the delivery fee. A zone may sit inside another zone.',
+      'Draw a closed zone on the Sri Lanka map (any number of corners). The last point must be the starting point (A → B → … → A). Name the zone and set the delivery fee. Nested zones are allowed.',
   })
   @ApiBody({ type: CreateDeliveryZoneDto })
   @Roles(Role.RESTAURANT_ADMIN)
@@ -246,7 +246,8 @@ export class RestaurantsController {
 
   @ApiOperation({
     summary: 'Update a delivery zone (restaurant admin only)',
-    description: 'Change the zone name, delivery fee, and/or polygon points.',
+    description:
+      'Change the zone name, delivery fee, and/or polygon points. New points must form a closed ring that ends at the starting point.',
   })
   @ApiBody({ type: UpdateDeliveryZoneDto })
   @Roles(Role.RESTAURANT_ADMIN)

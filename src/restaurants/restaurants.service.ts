@@ -422,7 +422,7 @@ export class RestaurantsService {
 
   async createDeliveryZone(actor: AuthUser, dto: CreateDeliveryZoneDto) {
     const restaurantId = this.requireRestaurant(actor);
-    const points = normalizeZonePoints(dto.points);
+    const points = normalizeZonePoints(dto.points, { requireClosed: true });
     try {
       const zone = await this.prisma.deliveryZone.create({
         data: {
@@ -483,7 +483,7 @@ export class RestaurantsService {
               }
             : {}),
           ...(dto.points !== undefined
-            ? { points: normalizeZonePoints(dto.points) as Prisma.InputJsonValue }
+            ? { points: normalizeZonePoints(dto.points, { requireClosed: true }) as Prisma.InputJsonValue }
             : {}),
         },
       });

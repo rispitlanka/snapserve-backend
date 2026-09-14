@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsNumber,
@@ -31,13 +30,11 @@ export class CreateDeliveryZoneDto {
   @ApiProperty({
     type: [DeliveryZonePointDto],
     description:
-      '3 or 4 unique corners. Closing back to the first point is optional (A → B → C → A).',
-    minItems: 3,
-    maxItems: 5,
+      'Closed polygon. Any number of unique corners is allowed; the last point must repeat the first (A → B → … → A).',
+    minItems: 4,
   })
   @IsArray()
-  @ArrayMinSize(3)
-  @ArrayMaxSize(5)
+  @ArrayMinSize(4)
   @ValidateNested({ each: true })
   @Type(() => DeliveryZonePointDto)
   points!: DeliveryZonePointDto[];
@@ -60,12 +57,12 @@ export class UpdateDeliveryZoneDto {
   @ApiPropertyOptional({
     type: [DeliveryZonePointDto],
     description:
-      '3 or 4 unique corners. Closing back to the first point is optional (A → B → C → A).',
+      'Closed polygon. Any number of unique corners is allowed; the last point must repeat the first (A → B → … → A).',
+    minItems: 4,
   })
   @IsOptional()
   @IsArray()
-  @ArrayMinSize(3)
-  @ArrayMaxSize(5)
+  @ArrayMinSize(4)
   @ValidateNested({ each: true })
   @Type(() => DeliveryZonePointDto)
   points?: DeliveryZonePointDto[];

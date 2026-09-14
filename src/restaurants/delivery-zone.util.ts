@@ -48,10 +48,14 @@ export function parseLatLng(raw: unknown, label = 'Coordinate'): LatLng {
   return { lat, lng };
 }
 
-export function normalizeZonePoints(rawPoints: unknown): LatLng[] {
+export function normalizeZonePoints(
+  rawPoints: unknown,
+  options: { requireClosed?: boolean } = {},
+): LatLng[] {
+  const requireClosed = options.requireClosed ?? false;
   if (!Array.isArray(rawPoints) || rawPoints.length < 3) {
     throw new BadRequestException(
-      'A delivery zone needs 3 or 4 points that close back to the start (A → B → C → A).',
+      'A delivery zone needs at least 3 points and must close back to the start (A → B → … → A).',
     );
   }
 
@@ -60,11 +64,19 @@ export function normalizeZonePoints(rawPoints: unknown): LatLng[] {
   );
   const first = parsed[0];
   const last = parsed[parsed.length - 1];
-  const unique = pointsEqual(first, last) ? parsed.slice(0, -1) : parsed;
+  const closed = pointsEqual(first, last);
 
-  if (unique.length < 3 || unique.length > 4) {
+  if (requireClosed && !closed) {
     throw new BadRequestException(
-      'A delivery zone must have 3 or 4 unique corners. Send A → B → C → A or A → B → C → D → A.',
+      'A delivery zone must close by repeating the starting point as the last point.',
+    );
+  }
+
+  const unique = closed ? parsed.slice(0, -1) : parsed;
+
+  if (unique.length < 3) {
+    throw new BadRequestException(
+      'A delivery zone must have at least 3 unique corners and close back to the start.',
     );
   }
 
