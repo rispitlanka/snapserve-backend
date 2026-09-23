@@ -85,6 +85,7 @@ model Restaurant {
   registerCashMovements      RegisterCashMovement[]
   publicOrders               PublicOrder[]
   cashierNotes               CashierNote[]
+  clearedOrders              ClearedOrder[]
   brandColor                 String?
   imagePreviewOnPosScreen    Boolean                      @default(true)
   serviceChargeEnabled       Boolean                      @default(false)
@@ -671,12 +672,57 @@ model Order {
   inventoryMovements   InventoryMovement[]
   loyaltyTransactions  CustomerLoyaltyTransaction[]
   auditEvents          OrderAuditEvent[]
+  clearedOrders        ClearedOrder[]
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
 
   @@unique([restaurantId, idempotencyKey])
   @@unique([restaurantId, invoiceId])
   @@index([restaurantId, tableId, createdAt])
+}
+
+model ClearedOrder {
+  id             String     @id @default(cuid())
+  restaurantId   String
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderId        String?
+  order          Order?     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  invoiceId      String?
+  saleType       MenuType   @default(DINEIN)
+  tableId        String?
+  tableName      String?
+  waiterUserId   String?
+  waiterName     String?
+  customerId     String?
+  customerName   String?
+  customerMobile String?
+  cashierUserId  String
+  cashierName    String
+  registerId     String?
+  totalAmount    Decimal    @db.Decimal(12, 2)
+  remarks        String?
+  clearedAt      DateTime   @default(now())
+  lines          ClearedOrderLine[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([restaurantId, clearedAt])
+  @@map("clearedOrders")
+}
+
+model ClearedOrderLine {
+  id             String       @id @default(cuid())
+  clearedOrderId String
+  clearedOrder   ClearedOrder @relation(fields: [clearedOrderId], references: [id], onDelete: Cascade)
+  menuItemName   String
+  variantName    String?
+  quantity       Decimal      @db.Decimal(12, 3)
+  unitPrice      Decimal      @db.Decimal(12, 2)
+  netAmount      Decimal      @db.Decimal(12, 2)
+  addonSummary   String?
+
+  @@index([clearedOrderId])
+  @@map("clearedOrderLines")
 }
 
 model Register {

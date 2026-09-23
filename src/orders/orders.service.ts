@@ -34,6 +34,7 @@ import { SplitOrderDto } from './dto/split-order.dto';
 import { TopSellingItemsQueryDto } from './dto/top-selling-items-query.dto';
 import { CreatePublicOrderDto } from './dto/create-public-order.dto';
 import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
+import { CreateClearedOrderDto } from './dto/create-cleared-order.dto';
 import { findInnermostZone } from '../restaurants/delivery-zone.util';
 
 const orderInclude = {
@@ -54,6 +55,12 @@ const orderInclude = {
 type OrderWithDetails = Prisma.OrderGetPayload<{
   include: typeof orderInclude;
 }>;
+
+/** Neon pooler + sequential inventory writes often exceed Prisma's 5s default. */
+const ORDER_TX_OPTIONS = {
+  maxWait: 10_000,
+  timeout: 30_000,
+} as const;
 
 @Injectable()
 export class OrdersService {
@@ -762,22 +769,25 @@ export class OrdersService {
           });
         }
 
-        for (const [inventoryItemId, need] of consumption) {
-          await tx.inventoryItem.update({
-            where: { id: inventoryItemId },
-            data: {
-              currentStock: { decrement: need },
-            },
-          });
-          await tx.inventoryMovement.create({
-            data: {
+        const consumptionEntries = [...consumption.entries()];
+        if (consumptionEntries.length > 0) {
+          await Promise.all(
+            consumptionEntries.map(([inventoryItemId, need]) =>
+              tx.inventoryItem.update({
+                where: { id: inventoryItemId },
+                data: { currentStock: { decrement: need } },
+              }),
+            ),
+          );
+          await tx.inventoryMovement.createMany({
+            data: consumptionEntries.map(([inventoryItemId, need]) => ({
               restaurantId,
               inventoryItemId,
               quantityDelta: need.mul(-1),
               kind: InventoryMovementKind.ORDER_USE,
               description: 'used',
               orderId: created.id,
-            },
+            })),
           });
         }
 
@@ -827,7 +837,7 @@ export class OrdersService {
         });
 
         return created;
-      });
+      }, ORDER_TX_OPTIONS);
 
       return { order, warnings };
     } catch (err) {
@@ -1537,6 +1547,7 @@ export class OrdersService {
     if (pendingOnly) {
       whereClause.paymentStatus = OrderPaymentStatus.PENDING;
       whereClause.status = { not: OrderStatus.VOIDED };
+      whereClause.clearedOrders = { none: {} };
     }
     const sales = await this.prisma.order.findMany({
       where: whereClause,
@@ -1554,6 +1565,7 @@ export class OrdersService {
         paymentStatus: OrderPaymentStatus.PENDING,
         status: { not: OrderStatus.VOIDED },
         orderType: OrderType.SALE,
+        clearedOrders: { none: {} },
       },
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
@@ -3016,5 +3028,199 @@ export class OrdersService {
       where: { id },
       data: { status: 'DENIED' },
     });
+  }
+
+  private emptyToNull(value?: string | null): string | null {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  private formatAddonSummary(
+    addons: { addonName: string; quantity: Prisma.Decimal }[],
+  ): string | null {
+    if (addons.length === 0) return null;
+    return addons
+      .map((addon) => {
+        const qty = Number(addon.quantity.toString());
+        return qty > 1 ? `${addon.addonName} × ${qty}` : addon.addonName;
+      })
+      .join(', ');
+  }
+
+  private mapClearedOrder(row: {
+    id: string;
+    orderId: string | null;
+    invoiceId: string | null;
+    saleType: MenuType;
+    tableName: string | null;
+    waiterName: string | null;
+    customerName: string | null;
+    customerMobile: string | null;
+    cashierName: string;
+    totalAmount: Prisma.Decimal;
+    remarks: string | null;
+    clearedAt: Date;
+    createdAt: Date;
+    lines: {
+      id: string;
+      menuItemName: string;
+      variantName: string | null;
+      quantity: Prisma.Decimal;
+      unitPrice: Prisma.Decimal;
+      netAmount: Prisma.Decimal;
+      addonSummary: string | null;
+    }[];
+  }) {
+    return {
+      id: row.id,
+      orderId: row.orderId,
+      invoiceId: row.invoiceId,
+      saleType: row.saleType,
+      tableName: row.tableName,
+      waiterName: row.waiterName,
+      customerName: row.customerName,
+      customerMobile: row.customerMobile,
+      cashierName: row.cashierName,
+      totalAmount: this.decimalToNumber(row.totalAmount),
+      remarks: row.remarks,
+      clearedAt: row.clearedAt,
+      createdAt: row.createdAt,
+      lines: row.lines.map((line) => ({
+        id: line.id,
+        menuItemName: line.menuItemName,
+        variantName: line.variantName,
+        quantity: Number(line.quantity.toString()),
+        unitPrice: this.decimalToNumber(line.unitPrice),
+        netAmount: this.decimalToNumber(line.netAmount),
+        addonSummary: line.addonSummary,
+      })),
+    };
+  }
+
+  async createClearedOrder(actor: AuthUser, dto: CreateClearedOrderDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const cashier = await this.prisma.user.findFirst({
+      where: { id: actor.sub },
+      select: { name: true },
+    });
+    const cashierUserId = actor.sub;
+    const cashierName =
+      this.emptyToNull(dto.cashierName) ?? cashier?.name ?? 'Cashier';
+
+    const requestedOrderId = this.emptyToNull(dto.orderId);
+    const isServerOrder =
+      Boolean(requestedOrderId) && !requestedOrderId!.startsWith('local-');
+
+    if (isServerOrder && requestedOrderId) {
+      const order = await this.prisma.order.findFirst({
+        where: { id: requestedOrderId, restaurantId },
+        include: {
+          lines: { include: { addons: true } },
+          table: { select: { id: true, name: true } },
+          waiter: { select: { id: true, name: true } },
+          customer: { select: { id: true, name: true, mobileNumber: true } },
+        },
+      });
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+
+      const kotLines = order.lines.filter((line) => line.kotPrintedAt);
+      const sourceLines = kotLines.length > 0 ? kotLines : order.lines;
+      if (sourceLines.length === 0) {
+        throw new BadRequestException('No order lines to clear.');
+      }
+
+      const created = await this.prisma.clearedOrder.create({
+        data: {
+          restaurantId,
+          orderId: order.id,
+          invoiceId: order.invoiceId,
+          saleType: order.saleType,
+          tableId: order.tableId,
+          tableName: order.table?.name ?? this.emptyToNull(dto.tableName),
+          waiterUserId: order.waiterUserId,
+          waiterName: order.waiter?.name ?? this.emptyToNull(dto.waiterName),
+          customerId: order.customerId,
+          customerName:
+            this.emptyToNull(order.customerName) ??
+            order.customer?.name ??
+            this.emptyToNull(dto.customerName),
+          customerMobile:
+            this.emptyToNull(order.customerMobile) ??
+            order.customer?.mobileNumber ??
+            this.emptyToNull(dto.customerMobile),
+          cashierUserId,
+          cashierName,
+          registerId: order.registerId ?? actor.registerId,
+          totalAmount: order.totalAmount,
+          remarks: order.remarks,
+          lines: {
+            create: sourceLines.map((line) => ({
+              menuItemName: line.menuItemName,
+              variantName: line.variantName,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+              netAmount: line.netAmount,
+              addonSummary: this.formatAddonSummary(line.addons),
+            })),
+          },
+        },
+        include: { lines: true },
+      });
+      return this.mapClearedOrder(created);
+    }
+
+    const snapshotLines = dto.lines ?? [];
+    if (snapshotLines.length === 0) {
+      throw new BadRequestException(
+        'Order lines are required when no server order is provided.',
+      );
+    }
+
+    const created = await this.prisma.clearedOrder.create({
+      data: {
+        restaurantId,
+        orderId: null,
+        invoiceId: this.emptyToNull(dto.invoiceId),
+        saleType: dto.saleType ?? MenuType.DINEIN,
+        tableId: this.emptyToNull(dto.tableId),
+        tableName: this.emptyToNull(dto.tableName),
+        waiterUserId: this.emptyToNull(dto.waiterUserId),
+        waiterName: this.emptyToNull(dto.waiterName),
+        customerId: this.emptyToNull(dto.customerId),
+        customerName: this.emptyToNull(dto.customerName),
+        customerMobile: this.emptyToNull(dto.customerMobile),
+        cashierUserId,
+        cashierName,
+        registerId: this.emptyToNull(dto.registerId) ?? actor.registerId,
+        totalAmount: new Prisma.Decimal(
+          Number.isFinite(dto.totalAmount) ? Number(dto.totalAmount) : 0,
+        ),
+        remarks: this.emptyToNull(dto.remarks),
+        lines: {
+          create: snapshotLines.map((line) => ({
+            menuItemName: line.menuItemName.trim(),
+            variantName: this.emptyToNull(line.variantName),
+            quantity: new Prisma.Decimal(line.quantity),
+            unitPrice: new Prisma.Decimal(line.unitPrice),
+            netAmount: new Prisma.Decimal(line.netAmount),
+            addonSummary: this.emptyToNull(line.addonSummary),
+          })),
+        },
+      },
+      include: { lines: true },
+    });
+    return this.mapClearedOrder(created);
+  }
+
+  async listClearedOrders(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    const rows = await this.prisma.clearedOrder.findMany({
+      where: { restaurantId },
+      include: { lines: true },
+      orderBy: { clearedAt: 'desc' },
+    });
+    return rows.map((row) => this.mapClearedOrder(row));
   }
 }
