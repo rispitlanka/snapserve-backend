@@ -23,6 +23,7 @@ import {
   BulkCreditSettlementDto,
 } from './dto/credit-settlement.dto';
 import { MarkKotPrintedDto } from './dto/kot.dto';
+import { CreateClearedOrderDto } from './dto/create-cleared-order.dto';
 import { MarkWasteDto } from './dto/mark-waste.dto';
 import { MergeOrdersDto } from './dto/merge-orders.dto';
 import { MoveTableDto } from './dto/move-table.dto';
@@ -129,6 +130,29 @@ export class OrdersController {
   @Get('today-payment-summary')
   todayPaymentSummary(@CurrentUser() actor: AuthUser) {
     return this.ordersService.todayPaymentSummary(actor);
+  }
+
+  @ApiOperation({
+    summary:
+      'Save a cleared-order snapshot after KOT print when the cashier clears Current Order',
+  })
+  @Roles(Role.CASHIER)
+  @Post('cleared')
+  createClearedOrder(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateClearedOrderDto,
+  ) {
+    return this.ordersService.createClearedOrder(actor, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'List cleared orders (KOT printed then cleared from Current Order)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Get('cleared')
+  listClearedOrders(@CurrentUser() actor: AuthUser) {
+    return this.ordersService.listClearedOrders(actor);
   }
 
   @ApiOperation({
