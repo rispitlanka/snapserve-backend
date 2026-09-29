@@ -52,6 +52,22 @@ const orderInclude = {
   customer: true,
 } as const;
 
+/** Lines the POS needs to sync KOT ids. Kept small so the write transaction stays short. */
+const orderWriteInclude = {
+  lines: { include: { addons: true } },
+} as const;
+
+type MenuItemWithRecipe = Prisma.MenuItemGetPayload<{
+  include: {
+    ingredients: true;
+    variants: { include: { ingredients: true } };
+  };
+}>;
+
+type AddonWithRecipe = Prisma.MenuItemAddonGetPayload<{
+  include: { ingredients: true };
+}>;
+
 type OrderWithDetails = Prisma.OrderGetPayload<{
   include: typeof orderInclude;
 }>;
@@ -224,6 +240,7 @@ export class OrdersService {
   }
 
   private orderInclude = orderInclude;
+  private orderWriteInclude = orderWriteInclude;
 
   private createAuditEventOp(
     orderId: string,
@@ -376,6 +393,114 @@ export class OrdersService {
     };
   }
 
+  /**
+   * Resolve recipe consumption for every line in two queries.
+   * One menu-item fetch and one add-on fetch, then in-memory matching.
+   */
+  private async buildOrderConsumption(
+    restaurantId: string,
+    items: CreateOrderDto['items'],
+  ): Promise<Map<string, Prisma.Decimal>> {
+    const menuItemIds = [...new Set(items.map((line) => line.id))];
+    const addonIds = [
+      ...new Set(
+        items.flatMap((line) => (line.addons ?? []).map((ad) => ad.addonId)),
+      ),
+    ];
+
+    const menuItemsPromise: Promise<MenuItemWithRecipe[]> = menuItemIds.length
+      ? this.prisma.menuItem.findMany({
+          where: { restaurantId, id: { in: menuItemIds } },
+          include: {
+            ingredients: true,
+            variants: { include: { ingredients: true } },
+          },
+        })
+      : Promise.resolve([]);
+    const menuItemAddonsPromise: Promise<AddonWithRecipe[]> = addonIds.length
+      ? this.prisma.menuItemAddon.findMany({
+          where: {
+            menuItemId: { in: menuItemIds },
+            addonId: { in: addonIds },
+          },
+          include: { ingredients: true },
+        })
+      : Promise.resolve([]);
+    const [menuItems, menuItemAddons] = await Promise.all([
+      menuItemsPromise,
+      menuItemAddonsPromise,
+    ]);
+
+    const menuById = new Map<string, MenuItemWithRecipe>();
+    for (const item of menuItems) {
+      menuById.set(item.id, item);
+    }
+    const addonByKey = new Map<string, AddonWithRecipe>();
+    for (const addon of menuItemAddons) {
+      addonByKey.set(`${addon.menuItemId}:${addon.addonId}`, addon);
+    }
+
+    const consumption = new Map<string, Prisma.Decimal>();
+    const addConsume = (inventoryItemId: string, qty: Prisma.Decimal) => {
+      const prev = consumption.get(inventoryItemId) ?? new Prisma.Decimal(0);
+      consumption.set(inventoryItemId, prev.add(qty));
+    };
+
+    for (const line of items) {
+      const menuItem = menuById.get(line.id);
+      if (!menuItem) {
+        throw new BadRequestException(`Menu item not found: ${line.id}`);
+      }
+
+      const qty = new Prisma.Decimal(line.quantity);
+      const returned = new Prisma.Decimal(line.returnedAmount ?? 0);
+      const effective = qty.sub(returned);
+      if (effective.lt(0)) {
+        throw new BadRequestException(
+          'Returned amount cannot exceed quantity.',
+        );
+      }
+
+      for (const ing of menuItem.ingredients) {
+        const perUnit = new Prisma.Decimal(ing.quantity.toString());
+        addConsume(ing.inventoryItemId, perUnit.mul(effective));
+      }
+
+      if (line.variantId) {
+        const matchingVariant = menuItem.variants.find(
+          (variant) =>
+            variant.id === line.variantId ||
+            variant.variantId === line.variantId,
+        );
+        if (matchingVariant) {
+          for (const ing of matchingVariant.ingredients) {
+            const perUnit = new Prisma.Decimal(ing.quantity.toString());
+            addConsume(ing.inventoryItemId, perUnit.mul(effective));
+          }
+        }
+      }
+
+      for (const ad of line.addons ?? []) {
+        const mia = addonByKey.get(`${line.id}:${ad.addonId}`);
+        if (!mia) {
+          throw new BadRequestException(
+            `Addon ${ad.addonId} is not configured for this menu item.`,
+          );
+        }
+        const addonPortions =
+          ad.quantity !== undefined
+            ? new Prisma.Decimal(ad.quantity)
+            : effective;
+        for (const ing of mia.ingredients) {
+          const per = new Prisma.Decimal(ing.quantity.toString());
+          addConsume(ing.inventoryItemId, per.mul(addonPortions));
+        }
+      }
+    }
+
+    return consumption;
+  }
+
   async create(actor: AuthUser, dto: CreateOrderDto) {
     const restaurantId = this.requireRestaurant(actor);
     const registerId = await this.assertRegisterForCreate(actor, restaurantId);
@@ -399,7 +524,7 @@ export class OrdersService {
     if (idempotencyKey) {
       const existing = await this.prisma.order.findFirst({
         where: { restaurantId, idempotencyKey },
-        include: this.orderInclude,
+        include: this.orderWriteInclude,
       });
       if (existing) {
         return { order: existing, warnings: [] };
@@ -536,75 +661,10 @@ export class OrdersService {
       pointsEarned = new Prisma.Decimal(pointsEarned.toFixed(2));
     }
 
-    const consumption = new Map<string, Prisma.Decimal>();
-
-    const addConsume = (inventoryItemId: string, qty: Prisma.Decimal) => {
-      const prev = consumption.get(inventoryItemId) ?? new Prisma.Decimal(0);
-      consumption.set(inventoryItemId, prev.add(qty));
-    };
-
-    for (const line of dto.items) {
-      const menuItem = await this.prisma.menuItem.findFirst({
-        where: { id: line.id, restaurantId },
-        include: {
-          ingredients: true,
-          variants: {
-            include: {
-              ingredients: true,
-            },
-          },
-        },
-      });
-      if (!menuItem) {
-        throw new BadRequestException(`Menu item not found: ${line.id}`);
-      }
-
-      const qty = new Prisma.Decimal(line.quantity);
-      const returned = new Prisma.Decimal(line.returnedAmount ?? 0);
-      const effective = qty.sub(returned);
-      if (effective.lt(0)) {
-        throw new BadRequestException(
-          'Returned amount cannot exceed quantity.',
-        );
-      }
-
-      for (const ing of menuItem.ingredients) {
-        const perUnit = new Prisma.Decimal(ing.quantity.toString());
-        addConsume(ing.inventoryItemId, perUnit.mul(effective));
-      }
-
-      if (line.variantId) {
-        const matchingVariant = menuItem.variants.find(
-          (v) => v.id === line.variantId || v.variantId === line.variantId,
-        );
-        if (matchingVariant) {
-          for (const ing of matchingVariant.ingredients) {
-            const perUnit = new Prisma.Decimal(ing.quantity.toString());
-            addConsume(ing.inventoryItemId, perUnit.mul(effective));
-          }
-        }
-      }
-
-      for (const ad of line.addons ?? []) {
-        const mia = await this.prisma.menuItemAddon.findFirst({
-          where: { menuItemId: line.id, addonId: ad.addonId },
-          include: { ingredients: true },
-        });
-        if (!mia) {
-          throw new BadRequestException(
-            `Addon ${ad.addonId} is not configured for this menu item.`,
-          );
-        }
-        const addonPortions =
-          ad.quantity !== undefined
-            ? new Prisma.Decimal(ad.quantity)
-            : effective;
-        for (const ing of mia.ingredients) {
-          const per = new Prisma.Decimal(ing.quantity.toString());
-          addConsume(ing.inventoryItemId, per.mul(addonPortions));
-        }
-      }
-    }
+    const consumption = await this.buildOrderConsumption(
+      restaurantId,
+      dto.items,
+    );
 
     const warnings: string[] = [];
 
@@ -746,7 +806,7 @@ export class OrdersService {
               })),
             },
           },
-          include: this.orderInclude,
+          include: this.orderWriteInclude,
         });
 
         if (shouldOccupyTable && tableId) {
@@ -1065,74 +1125,10 @@ export class OrdersService {
       pointsEarned = new Prisma.Decimal(pointsEarned.toFixed(2));
     }
 
-    const consumption = new Map<string, Prisma.Decimal>();
-    const addConsume = (inventoryItemId: string, qty: Prisma.Decimal) => {
-      const prev = consumption.get(inventoryItemId) ?? new Prisma.Decimal(0);
-      consumption.set(inventoryItemId, prev.add(qty));
-    };
-
-    for (const line of dto.items) {
-      const menuItem = await this.prisma.menuItem.findFirst({
-        where: { id: line.id, restaurantId },
-        include: {
-          ingredients: true,
-          variants: {
-            include: {
-              ingredients: true,
-            },
-          },
-        },
-      });
-      if (!menuItem) {
-        throw new BadRequestException(`Menu item not found: ${line.id}`);
-      }
-
-      const qty = new Prisma.Decimal(line.quantity);
-      const returned = new Prisma.Decimal(line.returnedAmount ?? 0);
-      const effective = qty.sub(returned);
-      if (effective.lt(0)) {
-        throw new BadRequestException(
-          'Returned amount cannot exceed quantity.',
-        );
-      }
-
-      for (const ing of menuItem.ingredients) {
-        const perUnit = new Prisma.Decimal(ing.quantity.toString());
-        addConsume(ing.inventoryItemId, perUnit.mul(effective));
-      }
-
-      if (line.variantId) {
-        const matchingVariant = menuItem.variants.find(
-          (v) => v.id === line.variantId || v.variantId === line.variantId,
-        );
-        if (matchingVariant) {
-          for (const ing of matchingVariant.ingredients) {
-            const perUnit = new Prisma.Decimal(ing.quantity.toString());
-            addConsume(ing.inventoryItemId, perUnit.mul(effective));
-          }
-        }
-      }
-
-      for (const ad of line.addons ?? []) {
-        const mia = await this.prisma.menuItemAddon.findFirst({
-          where: { menuItemId: line.id, addonId: ad.addonId },
-          include: { ingredients: true },
-        });
-        if (!mia) {
-          throw new BadRequestException(
-            `Addon ${ad.addonId} is not configured.`,
-          );
-        }
-        const addonPortions =
-          ad.quantity !== undefined
-            ? new Prisma.Decimal(ad.quantity)
-            : effective;
-        for (const ing of mia.ingredients) {
-          const per = new Prisma.Decimal(ing.quantity.toString());
-          addConsume(ing.inventoryItemId, per.mul(addonPortions));
-        }
-      }
-    }
+    const consumption = await this.buildOrderConsumption(
+      restaurantId,
+      dto.items,
+    );
 
     const warnings: string[] = [];
     const invIds = [...consumption.keys()];
@@ -1452,7 +1448,7 @@ export class OrdersService {
 
     const updated = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: this.orderInclude,
+      include: this.orderWriteInclude,
     });
     return { order: updated, warnings };
   }
