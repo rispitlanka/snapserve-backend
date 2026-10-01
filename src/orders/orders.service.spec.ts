@@ -44,6 +44,10 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     },
     menuItem: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
+    },
+    menuItemAddon: {
+      findMany: jest.fn(),
     },
     inventoryItem: {
       findMany: jest.fn(),
@@ -51,6 +55,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     },
     inventoryMovement: {
       create: jest.fn(),
+      createMany: jest.fn(),
       deleteMany: jest.fn(),
     },
     customer: {
@@ -167,7 +172,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
 
     // Mock MenuItem with variant-specific ingredients matching by variantId (foreign key)
-    mockPrismaService.menuItem.findFirst.mockResolvedValue({
+    mockPrismaService.menuItem.findMany.mockResolvedValue([{
       id: 'menu-item-1',
       name: 'Burger',
       ingredients: [
@@ -185,7 +190,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           ],
         },
       ],
-    });
+    }]);
 
     // Mock inventory check
     mockPrismaService.inventoryItem.findMany.mockResolvedValue([
@@ -284,7 +289,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
 
     // Mock MenuItem with variant-specific ingredients matching by primary key id
-    mockPrismaService.menuItem.findFirst.mockResolvedValue({
+    mockPrismaService.menuItem.findMany.mockResolvedValue([{
       id: 'menu-item-1',
       name: 'Burger',
       ingredients: [
@@ -302,7 +307,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           ],
         },
       ],
-    });
+    }]);
 
     // Mock inventory check
     mockPrismaService.inventoryItem.findMany.mockResolvedValue([
@@ -507,11 +512,11 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       mockPrismaService.restaurant.update.mockResolvedValue({
         invoiceSequence: 12,
       });
-      mockPrismaService.menuItem.findFirst.mockResolvedValue({
+      mockPrismaService.menuItem.findMany.mockResolvedValue([{
         id: 'menu-item-1',
         ingredients: [],
         variants: [],
-      });
+      }]);
       mockPrismaService.inventoryItem.findMany.mockResolvedValue([]);
       const createdOrder = {
         id: 'order-w2',
@@ -569,11 +574,11 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       mockPrismaService.restaurant.update.mockResolvedValue({
         invoiceSequence: 12,
       });
-      mockPrismaService.menuItem.findFirst.mockResolvedValue({
+      mockPrismaService.menuItem.findMany.mockResolvedValue([{
         id: 'menu-item-1',
         ingredients: [],
         variants: [],
-      });
+      }]);
       mockPrismaService.inventoryItem.findMany.mockResolvedValue([]);
       const createdOrder = {
         id: 'order-w1',
