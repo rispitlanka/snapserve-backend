@@ -20,6 +20,7 @@ import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.d
 import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
 import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { ProfitLossReportQueryDto } from './dto/profit-loss-report-query.dto';
+import { ExpenseReportQueryDto } from './dto/expense-report-query.dto';
 import { PurchaseReportQueryDto } from './dto/purchase-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { ClosedRegistersReportQueryDto } from './dto/closed-registers-report-query.dto';
@@ -623,17 +624,67 @@ export class ReportsService {
     const purchaseItems = await this.prisma.purchaseItem.findMany({
       where: whereClause,
       include: {
-        purchase: { select: { receiveDate: true } },
+        purchase: {
+          select: {
+            id: true,
+            receiveDate: true,
+            paymentMethod: true,
+            subTotal: true,
+            payments: { select: { amount: true } },
+          },
+        },
       },
       orderBy: { purchase: { receiveDate: 'asc' } },
     });
 
+    const splitByPurchaseId = new Map<
+      string,
+      { cash: Prisma.Decimal; credit: Prisma.Decimal; subTotal: Prisma.Decimal }
+    >();
+    const purchaseSplit = (
+      purchase: (typeof purchaseItems)[number]['purchase'],
+    ) => {
+      const existing = splitByPurchaseId.get(purchase.id);
+      if (existing) return existing;
+
+      const subTotal = new Prisma.Decimal(purchase.subTotal.toString());
+      const paid = purchase.payments.reduce(
+        (sum, payment) =>
+          sum.add(new Prisma.Decimal(payment.amount.toString())),
+        new Prisma.Decimal(0),
+      );
+      const cash =
+        purchase.paymentMethod === PurchasePaymentMethod.CASH
+          ? subTotal
+          : paid.lessThan(subTotal)
+            ? paid
+            : subTotal;
+      const split = {
+        cash,
+        credit: subTotal.sub(cash),
+        subTotal,
+      };
+      splitByPurchaseId.set(purchase.id, split);
+      return split;
+    };
+
     let overallTotalAmount = new Prisma.Decimal(0);
+    let cashPaidAmount = new Prisma.Decimal(0);
+    let creditSettlementAmount = new Prisma.Decimal(0);
 
     const items = purchaseItems.map((item) => {
-      overallTotalAmount = overallTotalAmount.add(
-        new Prisma.Decimal(item.total.toString()),
-      );
+      const lineTotal = new Prisma.Decimal(item.total.toString());
+      overallTotalAmount = overallTotalAmount.add(lineTotal);
+
+      const split = purchaseSplit(item.purchase);
+      if (split.subTotal.gt(0)) {
+        const share = lineTotal.div(split.subTotal);
+        cashPaidAmount = cashPaidAmount.add(split.cash.mul(share));
+        creditSettlementAmount = creditSettlementAmount.add(
+          split.credit.mul(share),
+        );
+      }
+
       return {
         itemName: item.itemName,
         date: item.purchase.receiveDate,
@@ -647,6 +698,50 @@ export class ReportsService {
       startDate: query.startDate,
       endDate: query.endDate,
       itemId: query.itemId,
+      overallTotalAmount: this.decimalToNumber(overallTotalAmount),
+      cashPaidAmount: this.decimalToNumber(cashPaidAmount),
+      creditSettlementAmount: this.decimalToNumber(creditSettlementAmount),
+      items,
+    };
+  }
+
+  async getExpenseReport(actor: AuthUser, query: ExpenseReportQueryDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const dateRange = this.parseDateRange(query.startDate, query.endDate);
+
+    const expenses = await this.prisma.expense.findMany({
+      where: {
+        restaurantId,
+        expenseDate: dateRange,
+        ...(query.categoryId ? { categoryId: query.categoryId } : {}),
+      },
+      include: {
+        category: { select: { id: true, name: true } },
+      },
+      orderBy: { expenseDate: 'asc' },
+    });
+
+    let overallTotalAmount = new Prisma.Decimal(0);
+    const items = expenses.map((expense) => {
+      overallTotalAmount = overallTotalAmount.add(
+        new Prisma.Decimal(expense.amount.toString()),
+      );
+      return {
+        date: expense.expenseDate,
+        categoryId: expense.categoryId,
+        categoryName: expense.category.name,
+        payeeName: expense.payeeName,
+        refNo: expense.refNo,
+        description: expense.description,
+        paymentMethod: expense.paymentMethod,
+        amount: this.decimalToNumber(expense.amount),
+      };
+    });
+
+    return {
+      startDate: query.startDate,
+      endDate: query.endDate,
+      categoryId: query.categoryId,
       overallTotalAmount: this.decimalToNumber(overallTotalAmount),
       items,
     };

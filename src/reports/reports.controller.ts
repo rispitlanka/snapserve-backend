@@ -10,6 +10,7 @@ import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.d
 import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
 import { MenuSalesReportQueryDto } from './dto/menu-sales-report-query.dto';
 import { ProfitLossReportQueryDto } from './dto/profit-loss-report-query.dto';
+import { ExpenseReportQueryDto } from './dto/expense-report-query.dto';
 import { PurchaseReportQueryDto } from './dto/purchase-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { ClosedRegistersReportQueryDto } from './dto/closed-registers-report-query.dto';
@@ -99,6 +100,19 @@ export class ReportsController {
     @Query() query: PurchaseReportQueryDto,
   ) {
     return this.reportsService.getPurchaseReport(actor, query);
+  }
+
+  @ApiOperation({
+    summary: 'Get expense report for a date range',
+    description:
+      'Returns expenses with category, payee, reference, payment method, and amount for the given date range (inclusive), optionally filtered by category.',
+  })
+  @Get('expenses')
+  getExpenseReport(
+    @CurrentUser() actor: AuthUser,
+    @Query() query: ExpenseReportQueryDto,
+  ) {
+    return this.reportsService.getExpenseReport(actor, query);
   }
 
   @ApiOperation({
