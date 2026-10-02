@@ -98,7 +98,7 @@ export class InventoryController {
   }
 
   @ApiOperation({
-    summary: 'Manually subtract stock from an inventory item',
+    summary: 'Manually add or deduct stock for an inventory item',
   })
   @Post('items/:id/adjust-stock')
   adjustStock(
