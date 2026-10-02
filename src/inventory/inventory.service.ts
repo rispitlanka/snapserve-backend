@@ -268,22 +268,31 @@ export class InventoryService {
     }
 
     const count = new Prisma.Decimal(dto.count);
-    const nextStock = new Prisma.Decimal(item.currentStock.toString()).sub(
-      count,
-    );
+    const direction = dto.direction ?? 'DEDUCT';
+    const adding = direction === 'ADD';
+    const currentStock = new Prisma.Decimal(item.currentStock.toString());
+    const quantityDelta = adding ? count : count.mul(-1);
+    const nextStock = currentStock.add(quantityDelta);
+    if (nextStock.lessThan(0)) {
+      throw new BadRequestException(
+        'Deduction is larger than the current stock.',
+      );
+    }
     const description = `manual-adjustment: ${dto.reason.trim()}`;
 
     const [updated] = await this.prisma.$transaction([
       this.prisma.inventoryItem.update({
         where: { id: inventoryItemId },
-        data: { currentStock: { decrement: count } },
+        data: adding
+          ? { currentStock: { increment: count } }
+          : { currentStock: { decrement: count } },
         include: this.includeItemRelations,
       }),
       this.prisma.inventoryMovement.create({
         data: {
           restaurantId,
           inventoryItemId,
-          quantityDelta: count.mul(-1),
+          quantityDelta,
           kind: InventoryMovementKind.MANUAL_ADJUST,
           description,
         },
@@ -295,7 +304,7 @@ export class InventoryService {
       adjustment: {
         inventoryItemId,
         itemName: item.name,
-        quantityDelta: count.mul(-1),
+        quantityDelta,
         reason: dto.reason.trim(),
         resultingStock: nextStock,
       },
