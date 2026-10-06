@@ -60,7 +60,12 @@ const orderWriteInclude = {
 type MenuItemWithRecipe = Prisma.MenuItemGetPayload<{
   include: {
     ingredients: true;
-    variants: { include: { ingredients: true } };
+    variants: {
+      include: {
+        ingredients: true;
+        variant: { select: { name: true } };
+      };
+    };
   };
 }>;
 
@@ -413,7 +418,12 @@ export class OrdersService {
           where: { restaurantId, id: { in: menuItemIds } },
           include: {
             ingredients: true,
-            variants: { include: { ingredients: true } },
+            variants: {
+              include: {
+                ingredients: true,
+                variant: { select: { name: true } },
+              },
+            },
           },
         })
       : Promise.resolve([]);
@@ -466,17 +476,29 @@ export class OrdersService {
         addConsume(ing.inventoryItemId, perUnit.mul(effective));
       }
 
-      if (line.variantId) {
+      if (menuItem.variants.length > 0) {
+        const variantId = line.variantId?.trim() ?? '';
+        const sizeNames = menuItem.variants
+          .map((variant) => variant.variant?.name?.trim())
+          .filter((name): name is string => Boolean(name));
+        const sizeList =
+          sizeNames.length > 0 ? ` (${sizeNames.join(', ')})` : '';
+        if (!variantId) {
+          throw new BadRequestException(
+            `${menuItem.name} requires a size${sizeList}. Select a size before saving the order.`,
+          );
+        }
         const matchingVariant = menuItem.variants.find(
-          (variant) =>
-            variant.id === line.variantId ||
-            variant.variantId === line.variantId,
+          (variant) => variant.id === variantId || variant.variantId === variantId,
         );
-        if (matchingVariant) {
-          for (const ing of matchingVariant.ingredients) {
-            const perUnit = new Prisma.Decimal(ing.quantity.toString());
-            addConsume(ing.inventoryItemId, perUnit.mul(effective));
-          }
+        if (!matchingVariant) {
+          throw new BadRequestException(
+            `${menuItem.name} size is not valid${sizeList}. Select a size before saving the order.`,
+          );
+        }
+        for (const ing of matchingVariant.ingredients) {
+          const perUnit = new Prisma.Decimal(ing.quantity.toString());
+          addConsume(ing.inventoryItemId, perUnit.mul(effective));
         }
       }
 

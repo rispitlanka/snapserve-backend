@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { OrdersService } from './orders.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -228,6 +229,84 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       where: { id: 'ing-cheese' },
       data: { currentStock: { decrement: new Prisma.Decimal('4.0000') } },
     });
+  });
+
+  it('rejects an order line that omits the size when the menu item has sizes', async () => {
+    const mockActor = {
+      sub: 'user-123',
+      name: 'Cashier John',
+      role: Role.CASHIER,
+      restaurantId: 'rest-123',
+      registerId: 'reg-456',
+    };
+    mockPrismaService.register.findUnique.mockResolvedValue({
+      id: 'reg-456',
+      restaurantId: 'rest-123',
+      occupiedBySession: { cashierUserId: 'user-123', endedAt: null },
+    });
+    mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+      id: 'reg-acc-1',
+    });
+    mockPrismaService.user.findFirst.mockResolvedValue({ id: 'user-123' });
+    mockPrismaService.restaurant.findUnique.mockResolvedValue({
+      loyaltyEnabled: false,
+      loyaltyMargin: 0,
+      loyaltyPercentage: 0,
+    });
+    mockPrismaService.menuItem.findMany.mockResolvedValue([
+      {
+        id: 'menu-item-1',
+        name: 'Pepsi',
+        ingredients: [],
+        variants: [
+          {
+            id: 'pepsi-medium',
+            variantId: 'size-medium',
+            variant: { name: 'Medium' },
+            ingredients: [],
+          },
+          {
+            id: 'pepsi-15l',
+            variantId: 'size-15l',
+            variant: { name: '1.5 L' },
+            ingredients: [],
+          },
+        ],
+      },
+    ]);
+
+    await expect(
+      service.create(mockActor, {
+        saleType: MenuType.TAKE_AWAY,
+        paymentStatus: OrderPaymentStatus.PAID,
+        billTotal: 10,
+        totalAmount: 10,
+        vatAmount: 0,
+        serviceChargePercent: 0,
+        items: [
+          {
+            id: 'menu-item-1',
+            name: 'Pepsi',
+            price: 10,
+            quantity: 12,
+            discount: 0,
+            netAmount: 120,
+            variantId: '',
+            variantName: '',
+            addons: [],
+          },
+        ],
+        payments: [],
+        extraCharges: [],
+        customerName: 'Customer A',
+        customerMobile: '1234567890',
+      }),
+    ).rejects.toThrow(
+      new BadRequestException(
+        'Pepsi requires a size (Medium, 1.5 L). Select a size before saving the order.',
+      ),
+    );
+    expect(mockPrismaService.order.create).not.toHaveBeenCalled();
   });
 
   it('should deduct both base ingredients and variant ingredients when variantId matches by MenuItemVariant primary key id (sent by POS)', async () => {
