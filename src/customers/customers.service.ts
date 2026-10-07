@@ -5,7 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, OrderType, Prisma } from '@prisma/client';
+import {
+  OrderAuditEventType,
+  OrderStatus,
+  OrderType,
+  Prisma,
+} from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerEventDto } from './dto/create-customer-event.dto';
@@ -179,6 +184,11 @@ export class CustomersService {
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
         register: true,
+        auditEvents: {
+          where: { eventType: OrderAuditEventType.CREDIT_SETTLED },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, payload: true, createdAt: true },
+        },
       },
       orderBy: { invoiceDate: 'desc' },
     });
@@ -189,6 +199,25 @@ export class CustomersService {
         settlementTimes.length > 0
           ? new Date(Math.max(...settlementTimes))
           : null;
+
+      const creditSettlements = o.auditEvents.map((event) => {
+        const payload =
+          event.payload && typeof event.payload === 'object'
+            ? (event.payload as Record<string, unknown>)
+            : {};
+        const amount = Number(payload.amount ?? 0);
+        const matchedPayment = o.payments.find(
+          (p) =>
+            p.createdAt.getTime() === event.createdAt.getTime() &&
+            Number(p.amount) === amount,
+        );
+        return {
+          id: event.id,
+          amount: Number.isFinite(amount) ? amount : 0,
+          method: matchedPayment?.method ?? null,
+          settledAt: event.createdAt,
+        };
+      });
 
       return {
         id: o.id,
@@ -209,6 +238,7 @@ export class CustomersService {
           amount: p.amount,
           settledAt: p.createdAt,
         })),
+        creditSettlements,
         extraCharges: o.extraCharges,
         placedBy: o.placedBy,
         receivedBy: o.receivedBy,
