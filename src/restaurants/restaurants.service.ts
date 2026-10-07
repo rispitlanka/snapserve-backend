@@ -10,6 +10,7 @@ import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
 import { UpdateLoyaltySettingsDto } from './dto/update-loyalty-settings.dto';
+import { UpdatePosSettingsDto } from './dto/update-pos-settings.dto';
 import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 import { PrintTemplateType } from './dto/print-template-type.enum';
@@ -68,6 +69,7 @@ export class RestaurantsService {
         deliveryEnabled: true,
         deliveryLat: true,
         deliveryLng: true,
+        defaultBillPrintType: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -108,6 +110,9 @@ export class RestaurantsService {
                   dto.serviceChargeValue.toFixed(2),
                 ),
               }
+            : {}),
+          ...(dto.defaultBillPrintType !== undefined
+            ? { defaultBillPrintType: dto.defaultBillPrintType }
             : {}),
         },
       });
@@ -250,6 +255,9 @@ export class RestaurantsService {
           : {}),
         ...(dto.deliveryLng !== undefined
           ? { deliveryLng: dto.deliveryLng }
+          : {}),
+        ...(dto.defaultBillPrintType !== undefined
+          ? { defaultBillPrintType: dto.defaultBillPrintType }
           : {}),
       },
     });
@@ -575,5 +583,33 @@ export class RestaurantsService {
         loyaltyPercentage: true,
       },
     });
+  }
+
+  async getPosSettings(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { defaultBillPrintType: true },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+    return {
+      defaultBillPrintType: restaurant.defaultBillPrintType,
+    };
+  }
+
+  async updatePosSettings(actor: AuthUser, dto: UpdatePosSettingsDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const updated = await this.prisma.restaurant.update({
+      where: { id: restaurantId },
+      data: {
+        defaultBillPrintType: dto.defaultBillPrintType,
+      },
+      select: { defaultBillPrintType: true },
+    });
+    return {
+      defaultBillPrintType: updated.defaultBillPrintType,
+    };
   }
 }

@@ -41,6 +41,7 @@ import {
   parseUpdateRestaurantProfileFromBody,
 } from './restaurant-form.util';
 import { UpdateLoyaltySettingsDto } from './dto/update-loyalty-settings.dto';
+import { UpdatePosSettingsDto } from './dto/update-pos-settings.dto';
 import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 import { UpdateDeliverySettingsDto } from './dto/update-delivery-settings.dto';
@@ -267,6 +268,29 @@ export class RestaurantsController {
     @Body() dto: UpdateDeliverySettingsDto,
   ) {
     return this.restaurantsService.updateDeliverySettings(actor, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Get POS settings (default bill print type) for current restaurant (restaurant admin, cashier, waiter)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
+  @Get(['me/pos-settings', '/pos/settings'])
+  getPosSettings(@CurrentUser() actor: AuthUser) {
+    return this.restaurantsService.getPosSettings(actor);
+  }
+
+  @ApiOperation({
+    summary:
+      'Update POS settings (default bill print type) for current restaurant (restaurant admin only)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Patch(['me/pos-settings', '/pos/settings'])
+  updatePosSettings(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: UpdatePosSettingsDto,
+  ) {
+    return this.restaurantsService.updatePosSettings(actor, dto);
   }
 
   @ApiOperation({
