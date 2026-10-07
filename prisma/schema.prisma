@@ -26,6 +26,12 @@ enum ServiceChargeType {
   PERCENTAGE
 }
 
+enum DefaultBillPrintType {
+  HARDCOPY
+  SOFTCOPY
+  ASK_EVERY_TIME
+}
+
 model Restaurant {
   id                         String                       @id
   name                       String
@@ -95,6 +101,7 @@ model Restaurant {
   deliveryLat                Float?
   deliveryLng                Float?
   deliveryZones              DeliveryZone[]
+  defaultBillPrintType       DefaultBillPrintType         @default(HARDCOPY)
 }
 
 enum PrintSettingType {

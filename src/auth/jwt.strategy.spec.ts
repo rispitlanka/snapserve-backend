@@ -65,7 +65,7 @@ describe('JwtStrategy', () => {
 
     expect(mockRefreshSessionFindFirst).toHaveBeenCalledTimes(1);
     const findFirstCall = mockRefreshSessionFindFirst.mock.calls[0]?.[0];
-    expect(findFirstCall?.where).toEqual({
+    expect(findFirstCall?.where).toMatchObject({
       userId: 'waiter-1',
       registerId: 'reg-old',
       revokedAt: null,

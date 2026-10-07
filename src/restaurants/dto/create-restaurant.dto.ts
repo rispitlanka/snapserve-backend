@@ -1,4 +1,8 @@
-import { RestaurantType, ServiceChargeType } from '@prisma/client';
+import {
+  DefaultBillPrintType,
+  RestaurantType,
+  ServiceChargeType,
+} from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -182,4 +186,14 @@ export class CreateRestaurantDto {
   @Min(0)
   @Type(() => Number)
   serviceChargeValue?: number;
+
+  @ApiPropertyOptional({
+    enum: DefaultBillPrintType,
+    default: DefaultBillPrintType.HARDCOPY,
+    description:
+      'Default bill print behavior after POS payment: HARDCOPY, SOFTCOPY, or ASK_EVERY_TIME',
+  })
+  @IsOptional()
+  @IsEnum(DefaultBillPrintType)
+  defaultBillPrintType?: DefaultBillPrintType;
 }

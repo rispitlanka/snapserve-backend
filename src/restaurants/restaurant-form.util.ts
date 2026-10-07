@@ -140,6 +140,7 @@ export function hasUpdateRestaurantProfilePayload(
     dto.serviceChargeEnabled !== undefined ||
     dto.serviceChargeType !== undefined ||
     dto.serviceChargeValue !== undefined ||
+    dto.defaultBillPrintType !== undefined ||
     dto.deliveryLat !== undefined ||
     dto.deliveryLng !== undefined
   );

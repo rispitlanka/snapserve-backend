@@ -14,7 +14,7 @@ import {
   IsNumber,
   ValidateIf,
 } from 'class-validator';
-import { ServiceChargeType } from '@prisma/client';
+import { DefaultBillPrintType, ServiceChargeType } from '@prisma/client';
 import {
   emptyStringToUndefined,
   trimLowerString,
@@ -147,6 +147,15 @@ export class UpdateRestaurantProfileDto {
   @Min(0)
   @Type(() => Number)
   serviceChargeValue?: number;
+
+  @ApiPropertyOptional({
+    enum: DefaultBillPrintType,
+    description:
+      'Default bill print behavior after POS payment: HARDCOPY, SOFTCOPY, or ASK_EVERY_TIME',
+  })
+  @IsOptional()
+  @IsEnum(DefaultBillPrintType)
+  defaultBillPrintType?: DefaultBillPrintType;
 
   @ApiPropertyOptional({
     description:

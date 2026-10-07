@@ -489,7 +489,8 @@ export class OrdersService {
           );
         }
         const matchingVariant = menuItem.variants.find(
-          (variant) => variant.id === variantId || variant.variantId === variantId,
+          (variant) =>
+            variant.id === variantId || variant.variantId === variantId,
         );
         if (!matchingVariant) {
           throw new BadRequestException(

@@ -173,25 +173,30 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
 
     // Mock MenuItem with variant-specific ingredients matching by variantId (foreign key)
-    mockPrismaService.menuItem.findMany.mockResolvedValue([{
-      id: 'menu-item-1',
-      name: 'Burger',
-      ingredients: [
-        { inventoryItemId: 'ing-bun', quantity: new Prisma.Decimal('1.0000') },
-      ],
-      variants: [
-        {
-          id: 'miv-cheese-primary-key',
-          variantId: 'variant-cheese-foreign-key',
-          ingredients: [
-            {
-              inventoryItemId: 'ing-cheese',
-              quantity: new Prisma.Decimal('2.0000'),
-            },
-          ],
-        },
-      ],
-    }]);
+    mockPrismaService.menuItem.findMany.mockResolvedValue([
+      {
+        id: 'menu-item-1',
+        name: 'Burger',
+        ingredients: [
+          {
+            inventoryItemId: 'ing-bun',
+            quantity: new Prisma.Decimal('1.0000'),
+          },
+        ],
+        variants: [
+          {
+            id: 'miv-cheese-primary-key',
+            variantId: 'variant-cheese-foreign-key',
+            ingredients: [
+              {
+                inventoryItemId: 'ing-cheese',
+                quantity: new Prisma.Decimal('2.0000'),
+              },
+            ],
+          },
+        ],
+      },
+    ]);
 
     // Mock inventory check
     mockPrismaService.inventoryItem.findMany.mockResolvedValue([
@@ -368,25 +373,30 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
     });
 
     // Mock MenuItem with variant-specific ingredients matching by primary key id
-    mockPrismaService.menuItem.findMany.mockResolvedValue([{
-      id: 'menu-item-1',
-      name: 'Burger',
-      ingredients: [
-        { inventoryItemId: 'ing-bun', quantity: new Prisma.Decimal('1.0000') },
-      ],
-      variants: [
-        {
-          id: 'miv-cheese-primary-key',
-          variantId: 'variant-cheese-foreign-key',
-          ingredients: [
-            {
-              inventoryItemId: 'ing-cheese',
-              quantity: new Prisma.Decimal('2.0000'),
-            },
-          ],
-        },
-      ],
-    }]);
+    mockPrismaService.menuItem.findMany.mockResolvedValue([
+      {
+        id: 'menu-item-1',
+        name: 'Burger',
+        ingredients: [
+          {
+            inventoryItemId: 'ing-bun',
+            quantity: new Prisma.Decimal('1.0000'),
+          },
+        ],
+        variants: [
+          {
+            id: 'miv-cheese-primary-key',
+            variantId: 'variant-cheese-foreign-key',
+            ingredients: [
+              {
+                inventoryItemId: 'ing-cheese',
+                quantity: new Prisma.Decimal('2.0000'),
+              },
+            ],
+          },
+        ],
+      },
+    ]);
 
     // Mock inventory check
     mockPrismaService.inventoryItem.findMany.mockResolvedValue([
@@ -591,11 +601,13 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       mockPrismaService.restaurant.update.mockResolvedValue({
         invoiceSequence: 12,
       });
-      mockPrismaService.menuItem.findMany.mockResolvedValue([{
-        id: 'menu-item-1',
-        ingredients: [],
-        variants: [],
-      }]);
+      mockPrismaService.menuItem.findMany.mockResolvedValue([
+        {
+          id: 'menu-item-1',
+          ingredients: [],
+          variants: [],
+        },
+      ]);
       mockPrismaService.inventoryItem.findMany.mockResolvedValue([]);
       const createdOrder = {
         id: 'order-w2',
@@ -653,11 +665,13 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       mockPrismaService.restaurant.update.mockResolvedValue({
         invoiceSequence: 12,
       });
-      mockPrismaService.menuItem.findMany.mockResolvedValue([{
-        id: 'menu-item-1',
-        ingredients: [],
-        variants: [],
-      }]);
+      mockPrismaService.menuItem.findMany.mockResolvedValue([
+        {
+          id: 'menu-item-1',
+          ingredients: [],
+          variants: [],
+        },
+      ]);
       mockPrismaService.inventoryItem.findMany.mockResolvedValue([]);
       const createdOrder = {
         id: 'order-w1',
