@@ -570,6 +570,7 @@ enum OrderStatus {
   OPEN
   CLOSED
   VOIDED
+  CLEARED
 }
 
 enum OrderPaymentStatus {
@@ -713,6 +714,7 @@ model ClearedOrder {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
+  @@unique([orderId, restaurantId])
   @@index([restaurantId, clearedAt])
   @@map("clearedOrders")
 }
@@ -1045,6 +1047,7 @@ enum OrderAuditEventType {
   TABLE_MERGED
   KOT_PRINTED
   SPLIT
+  CLEARED
 }
 
 model OrderAuditEvent {

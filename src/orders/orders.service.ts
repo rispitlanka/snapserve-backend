@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   Injectable,
@@ -1088,6 +1089,9 @@ export class OrdersService {
     if (oldOrder.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot update a voided order.');
     }
+    if (oldOrder.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot update a cleared order.');
+    }
     if (oldOrder.paymentStatus !== OrderPaymentStatus.PENDING) {
       throw new BadRequestException(
         'Only pending draft orders can be updated.',
@@ -1565,8 +1569,9 @@ export class OrdersService {
     };
     if (pendingOnly) {
       whereClause.paymentStatus = OrderPaymentStatus.PENDING;
-      whereClause.status = { not: OrderStatus.VOIDED };
-      whereClause.clearedOrders = { none: {} };
+      whereClause.status = {
+        notIn: [OrderStatus.VOIDED, OrderStatus.CLEARED],
+      };
     }
     const sales = await this.prisma.order.findMany({
       where: whereClause,
@@ -1582,9 +1587,8 @@ export class OrdersService {
         registerId,
         restaurantId,
         paymentStatus: OrderPaymentStatus.PENDING,
-        status: { not: OrderStatus.VOIDED },
+        status: { notIn: [OrderStatus.VOIDED, OrderStatus.CLEARED] },
         orderType: OrderType.SALE,
-        clearedOrders: { none: {} },
       },
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
@@ -1764,6 +1768,9 @@ export class OrdersService {
     if (existing.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Order is already voided.');
     }
+    if (existing.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot void a cleared order.');
+    }
 
     let customer: { id: string; loyaltyPoints: Prisma.Decimal } | null = null;
     if (existing.customerId) {
@@ -1882,6 +1889,9 @@ export class OrdersService {
     if (existing.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot mark a voided order as waste.');
     }
+    if (existing.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot mark a cleared order as waste.');
+    }
     if (existing.orderType === OrderType.WASTE) {
       throw new BadRequestException('Order is already marked as waste.');
     }
@@ -1951,6 +1961,9 @@ export class OrdersService {
     }
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot settle a voided order.');
+    }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot settle a cleared order.');
     }
     if (order.orderType !== OrderType.SALE) {
       throw new BadRequestException('Only sale orders can be credit-settled.');
@@ -2089,6 +2102,11 @@ export class OrdersService {
           `Cannot settle a voided order: ${item.orderId}`,
         );
       }
+      if (order.status === OrderStatus.CLEARED) {
+        throw new BadRequestException(
+          `Cannot settle a cleared order: ${item.orderId}`,
+        );
+      }
       if (order.orderType !== OrderType.SALE) {
         throw new BadRequestException(
           `Only sale orders can be credit-settled: ${item.orderId}`,
@@ -2207,6 +2225,9 @@ export class OrdersService {
     }
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot refund a voided order.');
+    }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot refund a cleared order.');
     }
     if (order.orderType !== OrderType.SALE) {
       throw new BadRequestException('Only sale orders can be refunded.');
@@ -2405,6 +2426,9 @@ export class OrdersService {
     }
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot close a voided order.');
+    }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot close a cleared order.');
     }
     if (order.status === OrderStatus.CLOSED) {
       throw new BadRequestException('Order is already closed.');
@@ -2811,6 +2835,9 @@ export class OrdersService {
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot print KOT for a voided order.');
     }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot print KOT for a cleared order.');
+    }
     const where: Prisma.OrderLineWhereInput = {
       orderId,
       ...(dto.orderLineIds?.length ? { id: { in: dto.orderLineIds } } : {}),
@@ -3135,6 +3162,7 @@ export class OrdersService {
         where: { id: requestedOrderId, restaurantId },
         include: {
           lines: { include: { addons: true } },
+          payments: { select: { id: true } },
           table: { select: { id: true, name: true } },
           waiter: { select: { id: true, name: true } },
           customer: { select: { id: true, name: true, mobileNumber: true } },
@@ -3143,49 +3171,99 @@ export class OrdersService {
       if (!order) {
         throw new NotFoundException('Order not found.');
       }
+      if (order.status === OrderStatus.CLEARED) {
+        throw new ConflictException('Order is already cleared.');
+      }
+      if (
+        order.status !== OrderStatus.OPEN ||
+        order.orderType !== OrderType.SALE ||
+        order.paymentStatus !== OrderPaymentStatus.PENDING ||
+        order.payments.length > 0
+      ) {
+        throw new BadRequestException(
+          'Only open, unpaid orders can be cleared.',
+        );
+      }
 
       const kotLines = order.lines.filter((line) => line.kotPrintedAt);
       const sourceLines = kotLines.length > 0 ? kotLines : order.lines;
       if (sourceLines.length === 0) {
         throw new BadRequestException('No order lines to clear.');
       }
+      // When only part of the order reached the kitchen, the snapshot total
+      // must match the snapshot lines, not the whole bill.
+      const totalAmount =
+        sourceLines.length === order.lines.length
+          ? order.totalAmount
+          : sourceLines.reduce(
+              (sum, line) =>
+                sum.add(new Prisma.Decimal(line.netAmount.toString())),
+              new Prisma.Decimal(0),
+            );
 
-      const created = await this.prisma.clearedOrder.create({
-        data: {
-          restaurantId,
-          orderId: order.id,
-          invoiceId: order.invoiceId,
-          saleType: order.saleType,
-          tableId: order.tableId,
-          tableName: order.table?.name ?? this.emptyToNull(dto.tableName),
-          waiterUserId: order.waiterUserId,
-          waiterName: order.waiter?.name ?? this.emptyToNull(dto.waiterName),
-          customerId: order.customerId,
-          customerName:
-            this.emptyToNull(order.customerName) ??
-            order.customer?.name ??
-            this.emptyToNull(dto.customerName),
-          customerMobile:
-            this.emptyToNull(order.customerMobile) ??
-            order.customer?.mobileNumber ??
-            this.emptyToNull(dto.customerMobile),
-          cashierUserId,
-          cashierName,
-          registerId: order.registerId ?? actor.registerId,
-          totalAmount: order.totalAmount,
-          remarks: order.remarks,
-          lines: {
-            create: sourceLines.map((line) => ({
-              menuItemName: line.menuItemName,
-              variantName: line.variantName,
-              quantity: line.quantity,
-              unitPrice: line.unitPrice,
-              netAmount: line.netAmount,
-              addonSummary: this.formatAddonSummary(line.addons),
-            })),
+      const created = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            restaurantId,
+            status: OrderStatus.OPEN,
+            paymentStatus: OrderPaymentStatus.PENDING,
           },
-        },
-        include: { lines: true },
+          data: { status: OrderStatus.CLEARED },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            'Order changed while clearing. Refresh and try again.',
+          );
+        }
+        if (order.tableId) {
+          await this.releaseTableForOrderOp(order.tableId, order.id, tx);
+        }
+        await tx.orderAuditEvent.create({
+          data: {
+            orderId: order.id,
+            restaurantId,
+            actorUserId: actor.sub,
+            eventType: OrderAuditEventType.CLEARED,
+          },
+        });
+        return tx.clearedOrder.create({
+          data: {
+            restaurantId,
+            orderId: order.id,
+            invoiceId: order.invoiceId,
+            saleType: order.saleType,
+            tableId: order.tableId,
+            tableName: order.table?.name ?? this.emptyToNull(dto.tableName),
+            waiterUserId: order.waiterUserId,
+            waiterName: order.waiter?.name ?? this.emptyToNull(dto.waiterName),
+            customerId: order.customerId,
+            customerName:
+              this.emptyToNull(order.customerName) ??
+              order.customer?.name ??
+              this.emptyToNull(dto.customerName),
+            customerMobile:
+              this.emptyToNull(order.customerMobile) ??
+              order.customer?.mobileNumber ??
+              this.emptyToNull(dto.customerMobile),
+            cashierUserId,
+            cashierName,
+            registerId: order.registerId ?? actor.registerId,
+            totalAmount,
+            remarks: order.remarks,
+            lines: {
+              create: sourceLines.map((line) => ({
+                menuItemName: line.menuItemName,
+                variantName: line.variantName,
+                quantity: line.quantity,
+                unitPrice: line.unitPrice,
+                netAmount: line.netAmount,
+                addonSummary: this.formatAddonSummary(line.addons),
+              })),
+            },
+          },
+          include: { lines: true },
+        });
       });
       return this.mapClearedOrder(created);
     }
