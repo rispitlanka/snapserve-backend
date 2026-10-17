@@ -3174,14 +3174,20 @@ export class OrdersService {
       if (order.status === OrderStatus.CLEARED) {
         throw new ConflictException('Order is already cleared.');
       }
+      // Unpaid takeaway/delivery orders are saved as CLOSED + PENDING, so
+      // "pending" (as in the POS pending list) is any non-voided unpaid sale.
+      const clearableStatuses: OrderStatus[] = [
+        OrderStatus.OPEN,
+        OrderStatus.CLOSED,
+      ];
       if (
-        order.status !== OrderStatus.OPEN ||
+        !clearableStatuses.includes(order.status) ||
         order.orderType !== OrderType.SALE ||
         order.paymentStatus !== OrderPaymentStatus.PENDING ||
         order.payments.length > 0
       ) {
         throw new BadRequestException(
-          'Only open, unpaid orders can be cleared.',
+          'Only pending (unpaid) orders can be cleared.',
         );
       }
 
@@ -3206,7 +3212,7 @@ export class OrdersService {
           where: {
             id: order.id,
             restaurantId,
-            status: OrderStatus.OPEN,
+            status: { in: clearableStatuses },
             paymentStatus: OrderPaymentStatus.PENDING,
           },
           data: { status: OrderStatus.CLEARED },
