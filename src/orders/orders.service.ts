@@ -3225,6 +3225,30 @@ export class OrdersService {
         if (order.tableId) {
           await this.releaseTableForOrderOp(order.tableId, order.id, tx);
         }
+        // Return the stock the order consumed, the same way voidOrder does.
+        const usedMovements = await tx.inventoryMovement.findMany({
+          where: { orderId: order.id, kind: InventoryMovementKind.ORDER_USE },
+          select: { inventoryItemId: true, quantityDelta: true },
+        });
+        for (const m of usedMovements) {
+          const restoreQty = new Prisma.Decimal(m.quantityDelta.toString()).mul(
+            -1,
+          );
+          await tx.inventoryItem.update({
+            where: { id: m.inventoryItemId },
+            data: { currentStock: { increment: restoreQty } },
+          });
+          await tx.inventoryMovement.create({
+            data: {
+              restaurantId,
+              inventoryItemId: m.inventoryItemId,
+              quantityDelta: restoreQty,
+              kind: InventoryMovementKind.VOID_RESTORE,
+              description: 'clear restore',
+              orderId: order.id,
+            },
+          });
+        }
         await tx.orderAuditEvent.create({
           data: {
             orderId: order.id,
