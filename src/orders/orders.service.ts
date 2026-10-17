@@ -1093,6 +1093,16 @@ export class OrdersService {
       throw new BadRequestException('Cannot update a cleared order.');
     }
     if (oldOrder.paymentStatus !== OrderPaymentStatus.PENDING) {
+      // A retried pay (e.g. the first response was lost on a bad network)
+      // carries the same idempotency key: return the committed result.
+      const replayKey = dto.idempotencyKey?.trim();
+      if (replayKey && oldOrder.idempotencyKey === replayKey) {
+        const existing = await this.prisma.order.findUnique({
+          where: { id: orderId },
+          include: this.orderWriteInclude,
+        });
+        return { order: existing, warnings: [] };
+      }
       throw new BadRequestException(
         'Only pending draft orders can be updated.',
       );
@@ -1202,28 +1212,30 @@ export class OrdersService {
       }
     }
 
-    const ops: Prisma.PrismaPromise<unknown>[] = [];
+    // Deferred writes, executed inside one interactive transaction below so a
+    // failure at any step (including a dropped connection) rolls back all.
+    const ops: Array<(tx: Prisma.TransactionClient) => Promise<unknown>> = [];
 
     if (dto.publicOrderId) {
-      ops.push(
-        this.prisma.publicOrder.updateMany({
+      ops.push((tx) =>
+        tx.publicOrder.updateMany({
           where: { id: dto.publicOrderId, restaurantId },
           data: { status: 'ACCEPTED' },
-        }) as unknown as Prisma.PrismaPromise<unknown>,
+        }),
       );
     }
 
     for (const m of oldOrder.inventoryMovements) {
       const restoreQty = new Prisma.Decimal(m.quantityDelta.toString()).mul(-1);
-      ops.push(
-        this.prisma.inventoryItem.update({
+      ops.push((tx) =>
+        tx.inventoryItem.update({
           where: { id: m.inventoryItemId },
           data: { currentStock: { increment: restoreQty } },
         }),
       );
     }
-    ops.push(
-      this.prisma.inventoryMovement.deleteMany({
+    ops.push((tx) =>
+      tx.inventoryMovement.deleteMany({
         where: { orderId: orderId, kind: InventoryMovementKind.ORDER_USE },
       }),
     );
@@ -1232,25 +1244,26 @@ export class OrdersService {
     const oldEarned = new Prisma.Decimal(
       oldOrder.loyaltyPointsEarned.toString(),
     );
-    if (oldOrder.customerId && (oldUsed.gt(0) || oldEarned.gt(0))) {
+    const oldCustomerId = oldOrder.customerId;
+    if (oldCustomerId && (oldUsed.gt(0) || oldEarned.gt(0))) {
       const net = oldUsed.sub(oldEarned);
       if (net.gt(0)) {
-        ops.push(
-          this.prisma.customer.update({
-            where: { id: oldOrder.customerId },
+        ops.push((tx) =>
+          tx.customer.update({
+            where: { id: oldCustomerId },
             data: { loyaltyPoints: { increment: net } },
           }),
         );
       } else if (net.lt(0)) {
-        ops.push(
-          this.prisma.customer.update({
-            where: { id: oldOrder.customerId },
+        ops.push((tx) =>
+          tx.customer.update({
+            where: { id: oldCustomerId },
             data: { loyaltyPoints: { decrement: net.mul(-1) } },
           }),
         );
       }
-      ops.push(
-        this.prisma.customerLoyaltyTransaction.deleteMany({
+      ops.push((tx) =>
+        tx.customerLoyaltyTransaction.deleteMany({
           where: { orderId: orderId },
         }),
       );
@@ -1258,14 +1271,14 @@ export class OrdersService {
 
     if (customerForLoyalty) {
       if (pointsUsed.gt(0)) {
-        ops.push(
-          this.prisma.customer.update({
+        ops.push((tx) =>
+          tx.customer.update({
             where: { id: customerForLoyalty.id },
             data: { loyaltyPoints: { decrement: pointsUsed } },
           }),
         );
-        ops.push(
-          this.prisma.customerLoyaltyTransaction.create({
+        ops.push((tx) =>
+          tx.customerLoyaltyTransaction.create({
             data: {
               customerId: customerForLoyalty.id,
               restaurantId,
@@ -1278,14 +1291,14 @@ export class OrdersService {
         );
       }
       if (pointsEarned.gt(0)) {
-        ops.push(
-          this.prisma.customer.update({
+        ops.push((tx) =>
+          tx.customer.update({
             where: { id: customerForLoyalty.id },
             data: { loyaltyPoints: { increment: pointsEarned } },
           }),
         );
-        ops.push(
-          this.prisma.customerLoyaltyTransaction.create({
+        ops.push((tx) =>
+          tx.customerLoyaltyTransaction.create({
             data: {
               customerId: customerForLoyalty.id,
               restaurantId,
@@ -1299,8 +1312,8 @@ export class OrdersService {
       }
     }
 
-    ops.push(
-      this.prisma.order.update({
+    ops.push((tx) =>
+      tx.order.update({
         where: { id: orderId },
         data: {
           status: shouldOpenBill ? OrderStatus.OPEN : OrderStatus.CLOSED,
@@ -1348,8 +1361,8 @@ export class OrdersService {
       }),
     );
 
-    ops.push(
-      this.prisma.order.update({
+    ops.push((tx) =>
+      tx.order.update({
         where: { id: orderId },
         data: {
           lines: {
@@ -1408,14 +1421,14 @@ export class OrdersService {
     );
 
     for (const [inventoryItemId, need] of consumption) {
-      ops.push(
-        this.prisma.inventoryItem.update({
+      ops.push((tx) =>
+        tx.inventoryItem.update({
           where: { id: inventoryItemId },
           data: { currentStock: { decrement: need } },
         }),
       );
-      ops.push(
-        this.prisma.inventoryMovement.create({
+      ops.push((tx) =>
+        tx.inventoryMovement.create({
           data: {
             restaurantId,
             inventoryItemId,
@@ -1428,48 +1441,86 @@ export class OrdersService {
       );
     }
 
-    if (oldOrder.tableId) {
+    const oldTableId = oldOrder.tableId;
+    if (oldTableId) {
       if (
         !shouldOccupyTable ||
-        tableId !== oldOrder.tableId ||
+        tableId !== oldTableId ||
         dto.saleType !== MenuType.DINEIN
       ) {
-        ops.push(
-          this.releaseTableForOrderOp(
-            oldOrder.tableId,
-            orderId,
-          ) as unknown as Prisma.PrismaPromise<unknown>,
-        );
+        ops.push((tx) => this.releaseTableForOrderOp(oldTableId, orderId, tx));
       }
     }
 
-    if (
+    const tableToLock =
       shouldOccupyTable &&
       tableId &&
-      (tableId !== oldOrder.tableId || oldOrder.status !== OrderStatus.OPEN)
-    ) {
-      ops.push(
-        this.lockTableForOrderOp(
-          tableId,
-          orderId,
-        ) as unknown as Prisma.PrismaPromise<unknown>,
-      );
-    }
+      (tableId !== oldTableId || oldOrder.status !== OrderStatus.OPEN)
+        ? tableId
+        : null;
+    const finalizing = dto.paymentStatus !== OrderPaymentStatus.PENDING;
+    const finalizeKey = dto.idempotencyKey?.trim();
 
     try {
-      await this.prisma.$transaction(ops);
-      await this.prisma.orderAuditEvent.create({
-        data: {
-          orderId: orderId,
-          restaurantId,
-          actorUserId: actor.sub,
-          eventType: OrderAuditEventType.CLOSED,
-          note: 'Order updated and finalized',
+      await this.prisma.$transaction(
+        async (tx) => {
+          // Claim the order first. The row stays locked until commit, so a
+          // concurrent retry waits and then fails here instead of applying
+          // the stock/loyalty reversal a second time.
+          const claimed = await tx.order.updateMany({
+            where: {
+              id: orderId,
+              restaurantId,
+              paymentStatus: OrderPaymentStatus.PENDING,
+              status: { notIn: [OrderStatus.VOIDED, OrderStatus.CLEARED] },
+              updatedAt: oldOrder.updatedAt,
+            },
+            data: {
+              updatedAt: new Date(),
+              ...(finalizing && finalizeKey
+                ? { idempotencyKey: finalizeKey }
+                : {}),
+            },
+          });
+          if (claimed.count !== 1) {
+            throw new ConflictException(
+              'This order was changed by another request. Refresh and try again.',
+            );
+          }
+
+          for (const op of ops) {
+            await op(tx);
+          }
+
+          if (tableToLock) {
+            const lock = await this.lockTableForOrderOp(
+              tableToLock,
+              orderId,
+              tx,
+            );
+            if (lock.count !== 1) {
+              throw new BadRequestException(
+                'Table is currently occupied by another open bill.',
+              );
+            }
+          }
+
+          await tx.orderAuditEvent.create({
+            data: {
+              orderId: orderId,
+              restaurantId,
+              actorUserId: actor.sub,
+              eventType: OrderAuditEventType.CLOSED,
+              note: 'Order updated and finalized',
+            },
+          });
         },
-      });
+        { maxWait: 10_000, timeout: 30_000 },
+      );
     } catch (err) {
+      if (err instanceof HttpException) throw err;
       throw new BadRequestException(
-        `Could not update inventory for this order. ${getPublicErrorMessage(err)}`,
+        `Could not update this order. Nothing was saved. ${getPublicErrorMessage(err)}`,
       );
     }
 
