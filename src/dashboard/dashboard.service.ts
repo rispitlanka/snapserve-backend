@@ -11,6 +11,7 @@ import {
   OrderType,
   Prisma,
   PurchasePaymentMethod,
+  PurchaseReturnStatus,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
@@ -226,6 +227,7 @@ export class DashboardService {
       creditSettledEvents,
       purchaseCreditSettlementAgg,
       monthlySalesSummary,
+      purchaseReturnsAgg,
     ] = await Promise.all([
       this.prisma.order.aggregate({
         where: {
@@ -301,6 +303,15 @@ export class DashboardService {
         query.startDate,
         query.endDate,
       ),
+      // Purchase returns count on their return date.
+      this.prisma.purchaseReturn.aggregate({
+        where: {
+          restaurantId,
+          status: PurchaseReturnStatus.ACTIVE,
+          returnDate: dateRange,
+        },
+        _sum: { totalValue: true, refundAmount: true },
+      }),
     ]);
 
     const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
@@ -328,18 +339,29 @@ export class DashboardService {
     const purchaseCreditSettlement = new Prisma.Decimal(
       purchaseCreditSettlementAgg._sum.amount ?? 0,
     );
+    const purchaseReturnsValue = new Prisma.Decimal(
+      purchaseReturnsAgg._sum.totalValue ?? 0,
+    );
+    const purchaseRefunds = new Prisma.Decimal(
+      purchaseReturnsAgg._sum.refundAmount ?? 0,
+    );
     const netProfit = plTotalSales
       .add(creditSettlement)
       .sub(totalExpenses)
       .sub(cashPurchases)
-      .sub(purchaseCreditSettlement);
+      .sub(purchaseCreditSettlement)
+      .add(purchaseRefunds);
+    const totalPurchases = new Prisma.Decimal(
+      purchasesAgg._sum.subTotal ?? 0,
+    ).sub(purchaseReturnsValue);
 
     return {
       startDate: query.startDate,
       endDate: query.endDate,
       totalSales: this.decimalToNumber(totalSales),
       totalExpenses: this.decimalToNumber(expensesAgg._sum.amount),
-      totalPurchases: this.decimalToNumber(purchasesAgg._sum.subTotal),
+      totalPurchases: this.decimalToNumber(totalPurchases),
+      purchaseReturns: this.decimalToNumber(purchaseReturnsValue),
       totalCreditFutureSettlement: this.decimalToNumber(
         totalCreditFutureSettlement,
       ),

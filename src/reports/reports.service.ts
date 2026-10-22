@@ -13,6 +13,8 @@ import {
   OrderType,
   Prisma,
   PurchasePaymentMethod,
+  PurchaseReturnStatus,
+  PurchaseSettlementMethod,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
@@ -527,6 +529,7 @@ export class ReportsService {
       purchasesAgg,
       creditSettledEvents,
       purchaseCreditSettlementAgg,
+      purchaseRefundsAgg,
     ] = await Promise.all([
       this.prisma.order.aggregate({
         where: {
@@ -570,6 +573,15 @@ export class ReportsService {
         },
         _sum: { amount: true },
       }),
+      // Money the supplier refunded for returned goods, on the return date.
+      this.prisma.purchaseReturn.aggregate({
+        where: {
+          restaurantId,
+          status: PurchaseReturnStatus.ACTIVE,
+          returnDate: dateRange,
+        },
+        _sum: { refundAmount: true },
+      }),
     ]);
 
     const grossSales = new Prisma.Decimal(salesAgg._sum.totalAmount ?? 0);
@@ -578,6 +590,9 @@ export class ReportsService {
 
     const totalExpenses = new Prisma.Decimal(expensesAgg._sum.amount ?? 0);
     const totalPurchases = new Prisma.Decimal(purchasesAgg._sum.subTotal ?? 0);
+    const purchaseRefunds = new Prisma.Decimal(
+      purchaseRefundsAgg._sum.refundAmount ?? 0,
+    );
 
     const creditSettlement = creditSettledEvents.reduce((sum, event) => {
       const payload = event.payload as { amount?: number } | null;
@@ -592,7 +607,8 @@ export class ReportsService {
       .add(creditSettlement)
       .sub(totalExpenses)
       .sub(totalPurchases)
-      .sub(purchaseCreditSettlement);
+      .sub(purchaseCreditSettlement)
+      .add(purchaseRefunds);
 
     return {
       startDate: query.startDate,
@@ -601,6 +617,7 @@ export class ReportsService {
       creditSettlement: this.decimalToNumber(creditSettlement),
       purchaseCreditSettlement: this.decimalToNumber(purchaseCreditSettlement),
       totalPurchases: this.decimalToNumber(totalPurchases),
+      purchaseRefunds: this.decimalToNumber(purchaseRefunds),
       totalExpenses: this.decimalToNumber(totalExpenses),
       netProfit: this.decimalToNumber(netProfit),
     };
@@ -686,6 +703,7 @@ export class ReportsService {
       }
 
       return {
+        type: 'PURCHASE' as 'PURCHASE' | 'RETURN',
         itemName: item.itemName,
         date: item.purchase.receiveDate,
         unitPurchased: this.decimalToNumber(item.quantity),
@@ -693,6 +711,53 @@ export class ReportsService {
         total: this.decimalToNumber(item.total),
       };
     });
+
+    // Returns count on their return date, as negative rows. The refunded
+    // part reduces cash paid; the part applied to the balance reduces credit.
+    const returnLines = await this.prisma.purchaseReturnLine.findMany({
+      where: {
+        ...(query.itemId ? { inventoryItemId: query.itemId } : {}),
+        purchaseReturn: {
+          restaurantId,
+          status: PurchaseReturnStatus.ACTIVE,
+          returnDate: dateRange,
+        },
+      },
+      include: {
+        purchaseReturn: {
+          select: {
+            returnDate: true,
+            totalValue: true,
+            refundAmount: true,
+          },
+        },
+      },
+    });
+    for (const line of returnLines) {
+      const lineTotal = new Prisma.Decimal(line.total.toString());
+      overallTotalAmount = overallTotalAmount.sub(lineTotal);
+      const ret = line.purchaseReturn;
+      const returnTotal = new Prisma.Decimal(ret.totalValue.toString());
+      if (returnTotal.gt(0)) {
+        const share = lineTotal.div(returnTotal);
+        const refunded = new Prisma.Decimal(ret.refundAmount.toString()).mul(
+          share,
+        );
+        cashPaidAmount = cashPaidAmount.sub(refunded);
+        creditSettlementAmount = creditSettlementAmount.sub(
+          lineTotal.sub(refunded),
+        );
+      }
+      items.push({
+        type: 'RETURN',
+        itemName: line.itemName,
+        date: ret.returnDate,
+        unitPurchased: -this.decimalToNumber(line.quantity),
+        purchaseRate: this.decimalToNumber(line.unitPrice),
+        total: -this.decimalToNumber(line.total),
+      });
+    }
+    items.sort((a, b) => a.date.getTime() - b.date.getTime());
 
     return {
       startDate: query.startDate,
@@ -827,6 +892,13 @@ export class ReportsService {
             amount: true,
           },
         },
+        purchaseReturns: {
+          where: {
+            status: PurchaseReturnStatus.ACTIVE,
+            refundMethod: PurchaseSettlementMethod.CASH,
+          },
+          select: { refundAmount: true },
+        },
       },
       orderBy: { closedAt: 'desc' },
     });
@@ -936,6 +1008,13 @@ export class ReportsService {
         );
       }
 
+      let purchaseRefundCash = new Prisma.Decimal(0);
+      for (const ret of account.purchaseReturns || []) {
+        purchaseRefundCash = purchaseRefundCash.add(
+          new Prisma.Decimal(ret.refundAmount.toString()),
+        );
+      }
+
       const accountPettyCash = pettyCashEntries.filter(
         (pc) =>
           pc.registerId === account.registerId &&
@@ -969,6 +1048,7 @@ export class ReportsService {
         creditSettlementCash: this.decimalToNumber(creditSettlementCash),
         cashIn: this.decimalToNumber(cashInTotal),
         totalCashPurchases: this.decimalToNumber(totalPurchases),
+        purchaseRefundCash: this.decimalToNumber(purchaseRefundCash),
         totalCashExpenses: this.decimalToNumber(totalExpenses),
         pettyCash: this.decimalToNumber(pettyCashReimbursement),
         cashOut: this.decimalToNumber(cashOutTotal),
