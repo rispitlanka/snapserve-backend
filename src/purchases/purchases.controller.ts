@@ -22,6 +22,11 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PurchaseCreditSettlementDto } from './dto/credit-settlement.dto';
+import {
+  CancelPurchaseReturnDto,
+  CreatePurchaseReturnDto,
+} from './dto/purchase-return.dto';
+import { PurchaseReturnsService } from './purchase-returns.service';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { SavePurchaseDraftDto } from './dto/save-purchase-draft.dto';
 import { PurchasesService } from './purchases.service';
@@ -32,7 +37,10 @@ import { PurchasesService } from './purchases.service';
 @Roles(Role.RESTAURANT_ADMIN)
 @Controller('purchases')
 export class PurchasesController {
-  constructor(private readonly purchasesService: PurchasesService) {}
+  constructor(
+    private readonly purchasesService: PurchasesService,
+    private readonly purchaseReturnsService: PurchaseReturnsService,
+  ) {}
 
   @ApiOperation({ summary: 'List all purchases for this restaurant' })
   @Get()
@@ -174,5 +182,40 @@ export class PurchasesController {
     @Body() dto: PurchaseCreditSettlementDto,
   ) {
     return this.purchasesService.settleCredit(actor, id, dto);
+  }
+
+  @ApiOperation({ summary: 'List returns recorded against a purchase' })
+  @ApiParam({ name: 'id', description: 'Purchase id' })
+  @Get(':id/returns')
+  listReturns(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.purchaseReturnsService.listForPurchase(actor, id);
+  }
+
+  @ApiOperation({
+    summary:
+      'Return purchased goods to the supplier. Removes stock, reduces what is owed first and records any refund (cash into an open register, or bank transfer).',
+  })
+  @ApiParam({ name: 'id', description: 'Purchase id' })
+  @Post(':id/returns')
+  createReturn(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: CreatePurchaseReturnDto,
+  ) {
+    return this.purchaseReturnsService.create(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Cancel a purchase return: puts the stock back and reverses its effect on the balance. Blocked when its cash refund register session is closed.',
+  })
+  @ApiParam({ name: 'returnId', description: 'Purchase return id' })
+  @Patch('returns/:returnId/cancel')
+  cancelReturn(
+    @CurrentUser() actor: AuthUser,
+    @Param('returnId') returnId: string,
+    @Body() dto: CancelPurchaseReturnDto,
+  ) {
+    return this.purchaseReturnsService.cancel(actor, returnId, dto);
   }
 }

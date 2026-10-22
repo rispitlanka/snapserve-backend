@@ -156,6 +156,7 @@ describe('ReportsService - getClosedRegistersReport', () => {
       creditSettlementCash: 50,
       cashIn: 30,
       totalCashPurchases: 40,
+      purchaseRefundCash: 0,
       totalCashExpenses: 25,
       pettyCash: 20,
       cashOut: 15,
