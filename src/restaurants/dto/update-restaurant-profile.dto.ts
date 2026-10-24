@@ -9,10 +9,17 @@ import {
   MinLength,
   IsUrl,
   Min,
+  Max,
   IsEnum,
   IsNumber,
+  ValidateIf,
 } from 'class-validator';
-import { ServiceChargeType } from '@prisma/client';
+import { DefaultBillPrintType, ServiceChargeType } from '@prisma/client';
+import {
+  emptyStringToUndefined,
+  trimLowerString,
+  trimString,
+} from './dto-transform.util';
 
 /**
  * Restaurant admin: display name, logo, contact & location only.
@@ -23,51 +30,62 @@ export class UpdateRestaurantProfileDto {
     description: 'Display name (bills, UI)',
     minLength: 2,
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   @MinLength(2)
   displayName?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Same as displayName. GET /restaurants/me returns this as `name`.',
+    minLength: 2,
+  })
+  @Transform(({ value }) => trimString(value))
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  name?: string;
+
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   @IsUrl({ require_protocol: true })
   logoUrl?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   addressLine1?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   addressLine2?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   city?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   province?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   postalCode?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   country?: string;
@@ -75,9 +93,7 @@ export class UpdateRestaurantProfileDto {
   @ApiPropertyOptional({
     description: 'Primary contact phone (digits only, 10–15)',
   })
-  @Transform(({ value }) =>
-    value === '' || value === undefined || value === null ? undefined : value,
-  )
+  @Transform(({ value }) => emptyStringToUndefined(value))
   @IsOptional()
   @IsString()
   @Matches(/^[0-9]{10,15}$/, {
@@ -86,15 +102,13 @@ export class UpdateRestaurantProfileDto {
   mobileNumber?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
+  @Transform(({ value }) => trimLowerString(value))
   @IsOptional()
   @IsEmail()
   email?: string;
 
   @ApiPropertyOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   @IsUrl({ require_protocol: true })
@@ -104,7 +118,7 @@ export class UpdateRestaurantProfileDto {
     description: 'HEX brand color of the restaurant',
     example: '#ff0000',
   })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => trimString(value))
   @IsOptional()
   @IsString()
   brandColor?: string;
@@ -133,4 +147,39 @@ export class UpdateRestaurantProfileDto {
   @Min(0)
   @Type(() => Number)
   serviceChargeValue?: number;
+
+  @ApiPropertyOptional({
+    enum: DefaultBillPrintType,
+    description:
+      'Default bill print behavior after POS payment: HARDCOPY, SOFTCOPY, or ASK_EVERY_TIME',
+  })
+  @IsOptional()
+  @IsEnum(DefaultBillPrintType)
+  defaultBillPrintType?: DefaultBillPrintType;
+
+  @ApiPropertyOptional({
+    description:
+      'Restaurant map latitude in Sri Lanka. Used to center the delivery-zone map on the restaurant.',
+    example: 9.6615,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber()
+  @Type(() => Number)
+  @Min(5.7)
+  @Max(10)
+  deliveryLat?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Restaurant map longitude in Sri Lanka. Used to center the delivery-zone map on the restaurant.',
+    example: 80.0255,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber()
+  @Type(() => Number)
+  @Min(79.4)
+  @Max(82.1)
+  deliveryLng?: number | null;
 }

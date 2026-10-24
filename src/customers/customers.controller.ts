@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -6,6 +14,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
+import { CreateCustomerEventDto } from './dto/create-customer-event.dto';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { CustomersService } from './customers.service';
 
@@ -24,7 +33,7 @@ export class CustomersController {
   }
 
   @ApiOperation({ summary: 'List customers (cashier or restaurant admin)' })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get()
   list(@CurrentUser() actor: AuthUser) {
     return this.customersService.list(actor);
@@ -67,5 +76,43 @@ export class CustomersController {
     @Param('customerId') customerId: string,
   ) {
     return this.customersService.getLoyaltyPoints(actor, customerId);
+  }
+
+  @ApiOperation({
+    summary: 'List events for a customer (cashier or restaurant admin)',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Get(':customerId/events')
+  listEvents(
+    @CurrentUser() actor: AuthUser,
+    @Param('customerId') customerId: string,
+  ) {
+    return this.customersService.listEvents(actor, customerId);
+  }
+
+  @ApiOperation({
+    summary: 'Add an event to a customer (cashier or restaurant admin)',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Post(':customerId/events')
+  createEvent(
+    @CurrentUser() actor: AuthUser,
+    @Param('customerId') customerId: string,
+    @Body() dto: CreateCustomerEventDto,
+  ) {
+    return this.customersService.createEvent(actor, customerId, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Delete a customer event (cashier or restaurant admin)',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Delete(':customerId/events/:eventId')
+  deleteEvent(
+    @CurrentUser() actor: AuthUser,
+    @Param('customerId') customerId: string,
+    @Param('eventId') eventId: string,
+  ) {
+    return this.customersService.deleteEvent(actor, customerId, eventId);
   }
 }

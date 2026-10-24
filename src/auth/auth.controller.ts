@@ -40,11 +40,12 @@ export class AuthController {
 
   @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Cashier selects register and receives register-bound tokens',
+    summary:
+      'Cashier or waiter selects a register and receives register-bound tokens. Cashiers occupy the register; waiters only route their orders to it.',
   })
   @ApiBody({ type: SelectRegisterDto })
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.CASHIER)
+  @Roles(Role.CASHIER, Role.WAITER)
   @Post('select-register')
   selectRegister(
     @CurrentUser() user: AuthUser,

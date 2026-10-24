@@ -5,7 +5,6 @@ import { MenuService } from './menu.service';
 
 describe('PublicMenuController', () => {
   let controller: PublicMenuController;
-  let service: MenuService;
 
   const mockMenuService = {
     getPublicMenu: jest.fn(),
@@ -23,7 +22,6 @@ describe('PublicMenuController', () => {
     }).compile();
 
     controller = module.get<PublicMenuController>(PublicMenuController);
-    service = module.get<MenuService>(MenuService);
   });
 
   afterEach(() => {
@@ -38,13 +36,24 @@ describe('PublicMenuController', () => {
     it('should return menu data when restaurant is found', async () => {
       const mockResult = {
         restaurant: { id: 'rest-123', name: 'Test Restaurant', logoUrl: null },
-        categories: [{ id: 'cat-1', name: 'Burgers', status: true }],
+        categories: [
+          {
+            id: 'cat-1',
+            name: 'Burgers',
+            iconUrl: 'https://res.cloudinary.com/demo/starters.png',
+            status: true,
+          },
+        ],
         items: [
           {
             id: 'item-1',
             name: 'Classic Burger',
             status: true,
-            category: { id: 'cat-1', name: 'Burgers' },
+            category: {
+              id: 'cat-1',
+              name: 'Burgers',
+              iconUrl: 'https://res.cloudinary.com/demo/starters.png',
+            },
             variants: [],
             addons: [],
           },
@@ -55,7 +64,7 @@ describe('PublicMenuController', () => {
 
       const result = await controller.getPublicMenu('rest-123');
 
-      expect(service.getPublicMenu).toHaveBeenCalledWith('rest-123');
+      expect(mockMenuService.getPublicMenu).toHaveBeenCalledWith('rest-123');
       expect(result).toEqual(mockResult);
     });
 

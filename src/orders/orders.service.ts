@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   Injectable,
@@ -33,6 +34,55 @@ import { RefundOrderDto } from './dto/refund-order.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
 import { TopSellingItemsQueryDto } from './dto/top-selling-items-query.dto';
 import { CreatePublicOrderDto } from './dto/create-public-order.dto';
+import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
+import { CreateClearedOrderDto } from './dto/create-cleared-order.dto';
+import { findInnermostZone } from '../restaurants/delivery-zone.util';
+
+const orderInclude = {
+  lines: { include: { addons: true } },
+  payments: true,
+  refunds: true,
+  extraCharges: true,
+  placedBy: { select: { id: true, name: true } },
+  receivedBy: { select: { id: true, name: true } },
+  waiter: { select: { id: true, name: true } },
+  wastedBy: { select: { id: true, name: true } },
+  closedBy: { select: { id: true, name: true } },
+  register: true,
+  table: true,
+  customer: true,
+} as const;
+
+/** Lines the POS needs to sync KOT ids. Kept small so the write transaction stays short. */
+const orderWriteInclude = {
+  lines: { include: { addons: true } },
+} as const;
+
+type MenuItemWithRecipe = Prisma.MenuItemGetPayload<{
+  include: {
+    ingredients: true;
+    variants: {
+      include: {
+        ingredients: true;
+        variant: { select: { name: true } };
+      };
+    };
+  };
+}>;
+
+type AddonWithRecipe = Prisma.MenuItemAddonGetPayload<{
+  include: { ingredients: true };
+}>;
+
+type OrderWithDetails = Prisma.OrderGetPayload<{
+  include: typeof orderInclude;
+}>;
+
+/** Neon pooler + sequential inventory writes often exceed Prisma's 5s default. */
+const ORDER_TX_OPTIONS = {
+  maxWait: 10_000,
+  timeout: 30_000,
+} as const;
 
 @Injectable()
 export class OrdersService {
@@ -54,6 +104,41 @@ export class OrdersService {
       (sum, p) => sum.add(new Prisma.Decimal(p.amount.toString())),
       new Prisma.Decimal(0),
     );
+  }
+
+  /**
+   * Refunds deduct from the order's register drawer.
+   * If that register is open, the refund lands on the current account.
+   * If it is closed, the last closed on-hand is reduced so the next opening balance drops.
+   */
+  private async resolveRefundRegisterAccount(
+    restaurantId: string,
+    orderRegisterId: string | null,
+    actorRegisterId: string | null,
+  ): Promise<{ id: string; isOpen: boolean } | null> {
+    const registerId = orderRegisterId ?? actorRegisterId;
+    if (!registerId) {
+      return null;
+    }
+
+    const openAccount = await this.prisma.registerAccount.findFirst({
+      where: { registerId, restaurantId, closedAt: null },
+      select: { id: true },
+    });
+    if (openAccount) {
+      return { id: openAccount.id, isOpen: true };
+    }
+
+    const lastClosed = await this.prisma.registerAccount.findFirst({
+      where: { registerId, restaurantId, closedAt: { not: null } },
+      orderBy: { closedAt: 'desc' },
+      select: { id: true },
+    });
+    if (lastClosed) {
+      return { id: lastClosed.id, isOpen: false };
+    }
+
+    return null;
   }
 
   private orderCreditOutstanding(order: {
@@ -89,6 +174,64 @@ export class OrdersService {
     }
   }
 
+  private async assertRegisterForCreate(
+    actor: AuthUser,
+    restaurantId: string,
+  ): Promise<string> {
+    if (!actor.registerId) {
+      throw new ForbiddenException(
+        actor.role === Role.WAITER
+          ? 'Waiter must select a register before creating orders.'
+          : 'Cashier must select a register before creating orders.',
+      );
+    }
+
+    if (actor.role === Role.WAITER) {
+      const register = await this.prisma.register.findFirst({
+        where: {
+          id: actor.registerId,
+          restaurantId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!register) {
+        throw new ForbiddenException('Selected register is not available.');
+      }
+      return actor.registerId;
+    }
+
+    const register = await this.prisma.register.findUnique({
+      where: { id: actor.registerId },
+      include: { occupiedBySession: true },
+    });
+    if (
+      !register ||
+      register.restaurantId !== restaurantId ||
+      !register.occupiedBySession ||
+      register.occupiedBySession.cashierUserId !== actor.sub ||
+      register.occupiedBySession.endedAt !== null
+    ) {
+      throw new ForbiddenException('Register session is not active.');
+    }
+    return actor.registerId;
+  }
+
+  private assertWaiterCanAccessOrder(
+    actor: AuthUser,
+    order: { waiterUserId: string | null; placedByUserId: string },
+  ): void {
+    if (actor.role !== Role.WAITER) {
+      return;
+    }
+    if (
+      order.waiterUserId !== actor.sub &&
+      order.placedByUserId !== actor.sub
+    ) {
+      throw new ForbiddenException('Waiters can only access their own orders.');
+    }
+  }
+
   private async assertWaiterInRestaurant(
     waiterUserId: string,
     restaurantId: string,
@@ -102,20 +245,8 @@ export class OrdersService {
     }
   }
 
-  private orderInclude = {
-    lines: { include: { addons: true } },
-    payments: true,
-    refunds: true,
-    extraCharges: true,
-    placedBy: { select: { id: true, name: true } },
-    receivedBy: { select: { id: true, name: true } },
-    waiter: { select: { id: true, name: true } },
-    wastedBy: { select: { id: true, name: true } },
-    closedBy: { select: { id: true, name: true } },
-    register: true,
-    table: true,
-    customer: true,
-  } as const;
+  private orderInclude = orderInclude;
+  private orderWriteInclude = orderWriteInclude;
 
   private createAuditEventOp(
     orderId: string,
@@ -161,6 +292,41 @@ export class OrdersService {
       where: { id: tableId, occupiedOrderId: orderId },
       data: { isOccupied: false, occupiedOrderId: null },
     });
+  }
+
+  private isPaymentFinalized(paymentStatus: OrderPaymentStatus): boolean {
+    return (
+      paymentStatus === OrderPaymentStatus.PAID ||
+      paymentStatus === OrderPaymentStatus.CREDIT
+    );
+  }
+
+  /** Dine-in with a table stays OPEN after any payment; table is only held while unpaid. */
+  private shouldKeepBillOpen(args: {
+    saleType: MenuType;
+    paymentStatus: OrderPaymentStatus;
+    hasTable: boolean;
+    actorRole: Role;
+  }): boolean {
+    if (args.saleType === MenuType.DINEIN && args.hasTable) {
+      return true;
+    }
+    if (args.paymentStatus === OrderPaymentStatus.PAID) {
+      return false;
+    }
+    return args.actorRole === Role.WAITER || args.saleType === MenuType.DINEIN;
+  }
+
+  private shouldOccupyTable(args: {
+    saleType: MenuType;
+    paymentStatus: OrderPaymentStatus;
+    hasTable: boolean;
+  }): boolean {
+    return (
+      args.saleType === MenuType.DINEIN &&
+      args.hasTable &&
+      !this.isPaymentFinalized(args.paymentStatus)
+    );
   }
 
   async getPublicBill(invoiceId: string, restaurantId: string) {
@@ -233,32 +399,141 @@ export class OrdersService {
     };
   }
 
-  async create(actor: AuthUser, dto: CreateOrderDto) {
-    const restaurantId = this.requireRestaurant(actor);
-    if (!actor.registerId) {
-      throw new ForbiddenException(
-        'Cashier must select a register before creating orders.',
-      );
+  /**
+   * Resolve recipe consumption for every line in two queries.
+   * One menu-item fetch and one add-on fetch, then in-memory matching.
+   */
+  private async buildOrderConsumption(
+    restaurantId: string,
+    items: CreateOrderDto['items'],
+  ): Promise<Map<string, Prisma.Decimal>> {
+    const menuItemIds = [...new Set(items.map((line) => line.id))];
+    const addonIds = [
+      ...new Set(
+        items.flatMap((line) => (line.addons ?? []).map((ad) => ad.addonId)),
+      ),
+    ];
+
+    const menuItemsPromise: Promise<MenuItemWithRecipe[]> = menuItemIds.length
+      ? this.prisma.menuItem.findMany({
+          where: { restaurantId, id: { in: menuItemIds } },
+          include: {
+            ingredients: true,
+            variants: {
+              include: {
+                ingredients: true,
+                variant: { select: { name: true } },
+              },
+            },
+          },
+        })
+      : Promise.resolve([]);
+    const menuItemAddonsPromise: Promise<AddonWithRecipe[]> = addonIds.length
+      ? this.prisma.menuItemAddon.findMany({
+          where: {
+            menuItemId: { in: menuItemIds },
+            addonId: { in: addonIds },
+          },
+          include: { ingredients: true },
+        })
+      : Promise.resolve([]);
+    const [menuItems, menuItemAddons] = await Promise.all([
+      menuItemsPromise,
+      menuItemAddonsPromise,
+    ]);
+
+    const menuById = new Map<string, MenuItemWithRecipe>();
+    for (const item of menuItems) {
+      menuById.set(item.id, item);
     }
-    const register = await this.prisma.register.findUnique({
-      where: { id: actor.registerId },
-      include: { occupiedBySession: true },
-    });
-    if (
-      !register ||
-      register.restaurantId !== restaurantId ||
-      !register.occupiedBySession ||
-      register.occupiedBySession.cashierUserId !== actor.sub ||
-      register.occupiedBySession.endedAt !== null
-    ) {
-      throw new ForbiddenException('Register session is not active.');
+    const addonByKey = new Map<string, AddonWithRecipe>();
+    for (const addon of menuItemAddons) {
+      addonByKey.set(`${addon.menuItemId}:${addon.addonId}`, addon);
     }
 
+    const consumption = new Map<string, Prisma.Decimal>();
+    const addConsume = (inventoryItemId: string, qty: Prisma.Decimal) => {
+      const prev = consumption.get(inventoryItemId) ?? new Prisma.Decimal(0);
+      consumption.set(inventoryItemId, prev.add(qty));
+    };
+
+    for (const line of items) {
+      const menuItem = menuById.get(line.id);
+      if (!menuItem) {
+        throw new BadRequestException(`Menu item not found: ${line.id}`);
+      }
+
+      const qty = new Prisma.Decimal(line.quantity);
+      const returned = new Prisma.Decimal(line.returnedAmount ?? 0);
+      const effective = qty.sub(returned);
+      if (effective.lt(0)) {
+        throw new BadRequestException(
+          'Returned amount cannot exceed quantity.',
+        );
+      }
+
+      for (const ing of menuItem.ingredients) {
+        const perUnit = new Prisma.Decimal(ing.quantity.toString());
+        addConsume(ing.inventoryItemId, perUnit.mul(effective));
+      }
+
+      if (menuItem.variants.length > 0) {
+        const variantId = line.variantId?.trim() ?? '';
+        const sizeNames = menuItem.variants
+          .map((variant) => variant.variant?.name?.trim())
+          .filter((name): name is string => Boolean(name));
+        const sizeList =
+          sizeNames.length > 0 ? ` (${sizeNames.join(', ')})` : '';
+        if (!variantId) {
+          throw new BadRequestException(
+            `${menuItem.name} requires a size${sizeList}. Select a size before saving the order.`,
+          );
+        }
+        const matchingVariant = menuItem.variants.find(
+          (variant) =>
+            variant.id === variantId || variant.variantId === variantId,
+        );
+        if (!matchingVariant) {
+          throw new BadRequestException(
+            `${menuItem.name} size is not valid${sizeList}. Select a size before saving the order.`,
+          );
+        }
+        for (const ing of matchingVariant.ingredients) {
+          const perUnit = new Prisma.Decimal(ing.quantity.toString());
+          addConsume(ing.inventoryItemId, perUnit.mul(effective));
+        }
+      }
+
+      for (const ad of line.addons ?? []) {
+        const mia = addonByKey.get(`${line.id}:${ad.addonId}`);
+        if (!mia) {
+          throw new BadRequestException(
+            `Addon ${ad.addonId} is not configured for this menu item.`,
+          );
+        }
+        const addonPortions =
+          ad.quantity !== undefined
+            ? new Prisma.Decimal(ad.quantity)
+            : effective;
+        for (const ing of mia.ingredients) {
+          const per = new Prisma.Decimal(ing.quantity.toString());
+          addConsume(ing.inventoryItemId, per.mul(addonPortions));
+        }
+      }
+    }
+
+    return consumption;
+  }
+
+  async create(actor: AuthUser, dto: CreateOrderDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const registerId = await this.assertRegisterForCreate(actor, restaurantId);
+
     const openAccount = await this.prisma.registerAccount.findFirst({
-      where: { registerId: actor.registerId, restaurantId, closedAt: null },
+      where: { registerId, restaurantId, closedAt: null },
       select: { id: true },
     });
-    if (!openAccount) {
+    if (actor.role !== Role.WAITER && !openAccount) {
       throw new ForbiddenException(
         'Register account is closed. A new account must be opened before placing orders.',
       );
@@ -273,7 +548,7 @@ export class OrdersService {
     if (idempotencyKey) {
       const existing = await this.prisma.order.findFirst({
         where: { restaurantId, idempotencyKey },
-        include: this.orderInclude,
+        include: this.orderWriteInclude,
       });
       if (existing) {
         return { order: existing, warnings: [] };
@@ -289,7 +564,7 @@ export class OrdersService {
       if (dto.tableId) {
         const table = await this.prisma.diningTable.findFirst({
           where: { id: dto.tableId, restaurantId },
-          select: { id: true, isActive: true },
+          select: { id: true, isActive: true, occupiedOrderId: true },
         });
         if (!table || !table.isActive) {
           throw new BadRequestException(
@@ -297,16 +572,7 @@ export class OrdersService {
           );
         }
 
-        const openTableBill = await this.prisma.order.findFirst({
-          where: {
-            restaurantId,
-            tableId: dto.tableId,
-            orderType: OrderType.SALE,
-            status: OrderStatus.OPEN,
-          },
-          select: { id: true },
-        });
-        if (openTableBill) {
+        if (table.occupiedOrderId) {
           throw new BadRequestException(
             'Table is currently occupied by another open bill.',
           );
@@ -317,6 +583,8 @@ export class OrdersService {
       }
       tableId = dto.tableId ?? null;
       waiterUserId = dto.waiterUserId ?? null;
+      deliveryCustomerName = dto.customerName?.trim() || null;
+      deliveryCustomerMobile = dto.customerMobile?.trim() || null;
     } else if (dto.saleType === MenuType.DELIVERY) {
       const address = dto.deliveryAddress?.trim();
       if (!address) {
@@ -330,10 +598,17 @@ export class OrdersService {
     } else if (dto.saleType === MenuType.TAKE_AWAY) {
       deliveryCustomerName = dto.customerName?.trim() || null;
       deliveryCustomerMobile = dto.customerMobile?.trim() || null;
-    } else if (dto.tableId || dto.waiterUserId) {
+    } else if (
+      dto.tableId ||
+      (dto.waiterUserId && actor.role !== Role.WAITER)
+    ) {
       throw new BadRequestException(
         'tableId and waiterUserId are allowed only for dine-in orders.',
       );
+    }
+
+    if (actor.role === Role.WAITER) {
+      waiterUserId = actor.sub;
     }
 
     let customerForLoyalty: {
@@ -410,75 +685,10 @@ export class OrdersService {
       pointsEarned = new Prisma.Decimal(pointsEarned.toFixed(2));
     }
 
-    const consumption = new Map<string, Prisma.Decimal>();
-
-    const addConsume = (inventoryItemId: string, qty: Prisma.Decimal) => {
-      const prev = consumption.get(inventoryItemId) ?? new Prisma.Decimal(0);
-      consumption.set(inventoryItemId, prev.add(qty));
-    };
-
-    for (const line of dto.items) {
-      const menuItem = await this.prisma.menuItem.findFirst({
-        where: { id: line.id, restaurantId },
-        include: {
-          ingredients: true,
-          variants: {
-            include: {
-              ingredients: true,
-            },
-          },
-        },
-      });
-      if (!menuItem) {
-        throw new BadRequestException(`Menu item not found: ${line.id}`);
-      }
-
-      const qty = new Prisma.Decimal(line.quantity);
-      const returned = new Prisma.Decimal(line.returnedAmount ?? 0);
-      const effective = qty.sub(returned);
-      if (effective.lt(0)) {
-        throw new BadRequestException(
-          'Returned amount cannot exceed quantity.',
-        );
-      }
-
-      for (const ing of menuItem.ingredients) {
-        const perUnit = new Prisma.Decimal(ing.quantity.toString());
-        addConsume(ing.inventoryItemId, perUnit.mul(effective));
-      }
-
-      if (line.variantId) {
-        const matchingVariant = menuItem.variants.find(
-          (v) => v.id === line.variantId || v.variantId === line.variantId,
-        );
-        if (matchingVariant) {
-          for (const ing of matchingVariant.ingredients) {
-            const perUnit = new Prisma.Decimal(ing.quantity.toString());
-            addConsume(ing.inventoryItemId, perUnit.mul(effective));
-          }
-        }
-      }
-
-      for (const ad of line.addons ?? []) {
-        const mia = await this.prisma.menuItemAddon.findFirst({
-          where: { menuItemId: line.id, addonId: ad.addonId },
-          include: { ingredients: true },
-        });
-        if (!mia) {
-          throw new BadRequestException(
-            `Addon ${ad.addonId} is not configured for this menu item.`,
-          );
-        }
-        const addonPortions =
-          ad.quantity !== undefined
-            ? new Prisma.Decimal(ad.quantity)
-            : effective;
-        for (const ing of mia.ingredients) {
-          const per = new Prisma.Decimal(ing.quantity.toString());
-          addConsume(ing.inventoryItemId, per.mul(addonPortions));
-        }
-      }
-    }
+    const consumption = await this.buildOrderConsumption(
+      restaurantId,
+      dto.items,
+    );
 
     const warnings: string[] = [];
 
@@ -507,9 +717,17 @@ export class OrdersService {
       }
     }
 
-    const shouldOpenBill =
-      dto.saleType === MenuType.DINEIN &&
-      dto.paymentStatus !== OrderPaymentStatus.PAID;
+    const shouldOpenBill = this.shouldKeepBillOpen({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+      actorRole: actor.role,
+    });
+    const shouldOccupyTable = this.shouldOccupyTable({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+    });
 
     try {
       const order = await this.prisma.$transaction(async (tx) => {
@@ -551,8 +769,8 @@ export class OrdersService {
               (dto.returnedAmount ?? 0).toFixed(2),
             ),
             remarks: dto.remarks,
-            registerId: actor.registerId,
-            registerAccountId: openAccount.id,
+            registerId,
+            registerAccountId: openAccount?.id ?? null,
             tableId,
             waiterUserId,
             placedByUserId,
@@ -601,7 +819,7 @@ export class OrdersService {
                     create: dto.payments.map((p) => ({
                       method: p.method,
                       amount: new Prisma.Decimal(p.amount.toString()),
-                      registerAccountId: openAccount.id,
+                      registerAccountId: openAccount?.id ?? null,
                     })),
                   }
                 : undefined,
@@ -612,10 +830,10 @@ export class OrdersService {
               })),
             },
           },
-          include: this.orderInclude,
+          include: this.orderWriteInclude,
         });
 
-        if (shouldOpenBill && tableId) {
+        if (shouldOccupyTable && tableId) {
           const lockResult = await this.lockTableForOrderOp(
             tableId,
             created.id,
@@ -635,22 +853,25 @@ export class OrdersService {
           });
         }
 
-        for (const [inventoryItemId, need] of consumption) {
-          await tx.inventoryItem.update({
-            where: { id: inventoryItemId },
-            data: {
-              currentStock: { decrement: need },
-            },
-          });
-          await tx.inventoryMovement.create({
-            data: {
+        const consumptionEntries = [...consumption.entries()];
+        if (consumptionEntries.length > 0) {
+          await Promise.all(
+            consumptionEntries.map(([inventoryItemId, need]) =>
+              tx.inventoryItem.update({
+                where: { id: inventoryItemId },
+                data: { currentStock: { decrement: need } },
+              }),
+            ),
+          );
+          await tx.inventoryMovement.createMany({
+            data: consumptionEntries.map(([inventoryItemId, need]) => ({
               restaurantId,
               inventoryItemId,
               quantityDelta: need.mul(-1),
               kind: InventoryMovementKind.ORDER_USE,
               description: 'used',
               orderId: created.id,
-            },
+            })),
           });
         }
 
@@ -700,7 +921,7 @@ export class OrdersService {
         });
 
         return created;
-      });
+      }, ORDER_TX_OPTIONS);
 
       return { order, warnings };
     } catch (err) {
@@ -711,6 +932,141 @@ export class OrdersService {
         `Could not update inventory for this order, so the order was cancelled. ${getPublicErrorMessage(err)}`,
       );
     }
+  }
+
+  async createWaiterOrder(actor: AuthUser, dto: CreateWaiterOrderDto) {
+    if (actor.role !== Role.WAITER) {
+      throw new ForbiddenException('Only waiters can place waiter orders.');
+    }
+
+    const restaurantId = this.requireRestaurant(actor);
+    const customerName = dto.customerName.trim();
+    const customerMobile = dto.customerMobile?.trim() ?? '';
+    if (!customerName) {
+      throw new BadRequestException('Customer name is required.');
+    }
+    if (dto.saleType === MenuType.DELIVERY && !dto.deliveryAddress?.trim()) {
+      throw new BadRequestException(
+        'Delivery address is required for delivery orders.',
+      );
+    }
+    if (dto.saleType !== MenuType.DINEIN && dto.tableId) {
+      throw new BadRequestException(
+        'tableId is allowed only for dine-in orders.',
+      );
+    }
+
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: {
+        serviceChargeEnabled: true,
+        serviceChargeType: true,
+        serviceChargeValue: true,
+      },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found.');
+    }
+
+    const items = dto.items.map((line) => {
+      const addonTotal = (line.addons ?? []).reduce(
+        (sum, addon) => sum + addon.price * addon.quantity,
+        0,
+      );
+      const netAmount = Number(
+        (line.price * line.quantity + addonTotal).toFixed(2),
+      );
+      return {
+        id: line.id,
+        name: line.name,
+        variantId: line.variantId,
+        variantName: line.variantName,
+        price: line.price,
+        quantity: line.quantity,
+        discount: 0,
+        netAmount,
+        addons: line.addons,
+      };
+    });
+
+    const billTotal = Number(
+      items.reduce((sum, line) => sum + line.netAmount, 0).toFixed(2),
+    );
+
+    let serviceChargePercent = 0;
+    let serviceChargeValue = 0;
+    let serviceChargeAmount = 0;
+    if (restaurant.serviceChargeEnabled) {
+      serviceChargeValue = Number(restaurant.serviceChargeValue.toString());
+      if (restaurant.serviceChargeType === 'PERCENTAGE') {
+        serviceChargePercent = serviceChargeValue;
+        serviceChargeAmount = Number(
+          new Prisma.Decimal(billTotal)
+            .mul(serviceChargeValue)
+            .div(100)
+            .toFixed(2),
+        );
+      } else {
+        serviceChargeAmount = Number(
+          new Prisma.Decimal(serviceChargeValue).toFixed(2),
+        );
+      }
+    }
+
+    const computedTotal = Number(
+      new Prisma.Decimal(billTotal).add(serviceChargeAmount).toFixed(2),
+    );
+
+    const customer = customerMobile
+      ? await this.prisma.customer.upsert({
+          where: {
+            restaurantId_mobileNumber: {
+              restaurantId,
+              mobileNumber: customerMobile,
+            },
+          },
+          update: { name: customerName },
+          create: {
+            restaurantId,
+            name: customerName,
+            mobileNumber: customerMobile,
+          },
+          select: { id: true, name: true, mobileNumber: true },
+        })
+      : null;
+
+    return this.create(actor, {
+      items,
+      billTotal,
+      vatAmount: 0,
+      serviceChargePercent,
+      serviceChargeType: restaurant.serviceChargeType,
+      serviceChargeValue,
+      serviceChargeAmount,
+      extraCharges: [],
+      totalAmount: computedTotal,
+      saleType: dto.saleType,
+      tableId: dto.tableId,
+      waiterUserId: actor.sub,
+      remarks: dto.remarks,
+      customerName,
+      customerMobile: customerMobile || undefined,
+      deliveryAddress: dto.deliveryAddress,
+      payments: [],
+      paymentStatus: OrderPaymentStatus.PENDING,
+      ...(customer
+        ? {
+            customer: {
+              id: customer.id,
+              name: customer.name,
+              mobileNumber: customer.mobileNumber,
+            },
+          }
+        : {}),
+      placedByUserId: actor.sub,
+      receivedByUserId: actor.sub,
+      idempotencyKey: dto.idempotencyKey,
+    });
   }
 
   async updateOrder(actor: AuthUser, orderId: string, dto: CreateOrderDto) {
@@ -733,7 +1089,20 @@ export class OrdersService {
     if (oldOrder.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot update a voided order.');
     }
+    if (oldOrder.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot update a cleared order.');
+    }
     if (oldOrder.paymentStatus !== OrderPaymentStatus.PENDING) {
+      // A retried pay (e.g. the first response was lost on a bad network)
+      // carries the same idempotency key: return the committed result.
+      const replayKey = dto.idempotencyKey?.trim();
+      if (replayKey && oldOrder.idempotencyKey === replayKey) {
+        const existing = await this.prisma.order.findUnique({
+          where: { id: orderId },
+          include: this.orderWriteInclude,
+        });
+        return { order: existing, warnings: [] };
+      }
       throw new BadRequestException(
         'Only pending draft orders can be updated.',
       );
@@ -757,7 +1126,7 @@ export class OrdersService {
 
     let deliveryCustomerName = dto.customerName;
     let deliveryCustomerMobile = dto.customerMobile;
-    let deliveryAddress = dto.deliveryAddress;
+    const deliveryAddress = dto.deliveryAddress;
     let customerForLoyalty: {
       id: string;
       loyaltyPoints: Prisma.Decimal;
@@ -777,7 +1146,7 @@ export class OrdersService {
       }
     }
 
-    let pointsUsed = new Prisma.Decimal(dto.loyaltyPointsUsed || 0);
+    const pointsUsed = new Prisma.Decimal(dto.loyaltyPointsUsed || 0);
     let pointsEarned = new Prisma.Decimal(0);
 
     const totalAmountDecimal = new Prisma.Decimal(dto.totalAmount.toFixed(2));
@@ -793,74 +1162,10 @@ export class OrdersService {
       pointsEarned = new Prisma.Decimal(pointsEarned.toFixed(2));
     }
 
-    const consumption = new Map<string, Prisma.Decimal>();
-    const addConsume = (inventoryItemId: string, qty: Prisma.Decimal) => {
-      const prev = consumption.get(inventoryItemId) ?? new Prisma.Decimal(0);
-      consumption.set(inventoryItemId, prev.add(qty));
-    };
-
-    for (const line of dto.items) {
-      const menuItem = await this.prisma.menuItem.findFirst({
-        where: { id: line.id, restaurantId },
-        include: {
-          ingredients: true,
-          variants: {
-            include: {
-              ingredients: true,
-            },
-          },
-        },
-      });
-      if (!menuItem) {
-        throw new BadRequestException(`Menu item not found: ${line.id}`);
-      }
-
-      const qty = new Prisma.Decimal(line.quantity);
-      const returned = new Prisma.Decimal(line.returnedAmount ?? 0);
-      const effective = qty.sub(returned);
-      if (effective.lt(0)) {
-        throw new BadRequestException(
-          'Returned amount cannot exceed quantity.',
-        );
-      }
-
-      for (const ing of menuItem.ingredients) {
-        const perUnit = new Prisma.Decimal(ing.quantity.toString());
-        addConsume(ing.inventoryItemId, perUnit.mul(effective));
-      }
-
-      if (line.variantId) {
-        const matchingVariant = menuItem.variants.find(
-          (v) => v.id === line.variantId || v.variantId === line.variantId,
-        );
-        if (matchingVariant) {
-          for (const ing of matchingVariant.ingredients) {
-            const perUnit = new Prisma.Decimal(ing.quantity.toString());
-            addConsume(ing.inventoryItemId, perUnit.mul(effective));
-          }
-        }
-      }
-
-      for (const ad of line.addons ?? []) {
-        const mia = await this.prisma.menuItemAddon.findFirst({
-          where: { menuItemId: line.id, addonId: ad.addonId },
-          include: { ingredients: true },
-        });
-        if (!mia) {
-          throw new BadRequestException(
-            `Addon ${ad.addonId} is not configured.`,
-          );
-        }
-        const addonPortions =
-          ad.quantity !== undefined
-            ? new Prisma.Decimal(ad.quantity)
-            : effective;
-        for (const ing of mia.ingredients) {
-          const per = new Prisma.Decimal(ing.quantity.toString());
-          addConsume(ing.inventoryItemId, per.mul(addonPortions));
-        }
-      }
-    }
+    const consumption = await this.buildOrderConsumption(
+      restaurantId,
+      dto.items,
+    );
 
     const warnings: string[] = [];
     const invIds = [...consumption.keys()];
@@ -888,9 +1193,17 @@ export class OrdersService {
       }
     }
 
-    const shouldOpenBill =
-      dto.saleType === MenuType.DINEIN &&
-      dto.paymentStatus !== OrderPaymentStatus.PAID;
+    const shouldOpenBill = this.shouldKeepBillOpen({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+      actorRole: actor.role,
+    });
+    const shouldOccupyTable = this.shouldOccupyTable({
+      saleType: dto.saleType,
+      paymentStatus: dto.paymentStatus,
+      hasTable: Boolean(tableId),
+    });
 
     const kotPrintMap = new Map<string, Date>();
     for (const l of oldOrder.lines) {
@@ -899,28 +1212,30 @@ export class OrdersService {
       }
     }
 
-    const ops: Prisma.PrismaPromise<unknown>[] = [];
+    // Deferred writes, executed inside one interactive transaction below so a
+    // failure at any step (including a dropped connection) rolls back all.
+    const ops: Array<(tx: Prisma.TransactionClient) => Promise<unknown>> = [];
 
     if (dto.publicOrderId) {
-      ops.push(
-        this.prisma.publicOrder.updateMany({
+      ops.push((tx) =>
+        tx.publicOrder.updateMany({
           where: { id: dto.publicOrderId, restaurantId },
           data: { status: 'ACCEPTED' },
-        }) as unknown as Prisma.PrismaPromise<unknown>,
+        }),
       );
     }
 
     for (const m of oldOrder.inventoryMovements) {
       const restoreQty = new Prisma.Decimal(m.quantityDelta.toString()).mul(-1);
-      ops.push(
-        this.prisma.inventoryItem.update({
+      ops.push((tx) =>
+        tx.inventoryItem.update({
           where: { id: m.inventoryItemId },
           data: { currentStock: { increment: restoreQty } },
         }),
       );
     }
-    ops.push(
-      this.prisma.inventoryMovement.deleteMany({
+    ops.push((tx) =>
+      tx.inventoryMovement.deleteMany({
         where: { orderId: orderId, kind: InventoryMovementKind.ORDER_USE },
       }),
     );
@@ -929,25 +1244,26 @@ export class OrdersService {
     const oldEarned = new Prisma.Decimal(
       oldOrder.loyaltyPointsEarned.toString(),
     );
-    if (oldOrder.customerId && (oldUsed.gt(0) || oldEarned.gt(0))) {
+    const oldCustomerId = oldOrder.customerId;
+    if (oldCustomerId && (oldUsed.gt(0) || oldEarned.gt(0))) {
       const net = oldUsed.sub(oldEarned);
       if (net.gt(0)) {
-        ops.push(
-          this.prisma.customer.update({
-            where: { id: oldOrder.customerId },
+        ops.push((tx) =>
+          tx.customer.update({
+            where: { id: oldCustomerId },
             data: { loyaltyPoints: { increment: net } },
           }),
         );
       } else if (net.lt(0)) {
-        ops.push(
-          this.prisma.customer.update({
-            where: { id: oldOrder.customerId },
+        ops.push((tx) =>
+          tx.customer.update({
+            where: { id: oldCustomerId },
             data: { loyaltyPoints: { decrement: net.mul(-1) } },
           }),
         );
       }
-      ops.push(
-        this.prisma.customerLoyaltyTransaction.deleteMany({
+      ops.push((tx) =>
+        tx.customerLoyaltyTransaction.deleteMany({
           where: { orderId: orderId },
         }),
       );
@@ -955,14 +1271,14 @@ export class OrdersService {
 
     if (customerForLoyalty) {
       if (pointsUsed.gt(0)) {
-        ops.push(
-          this.prisma.customer.update({
+        ops.push((tx) =>
+          tx.customer.update({
             where: { id: customerForLoyalty.id },
             data: { loyaltyPoints: { decrement: pointsUsed } },
           }),
         );
-        ops.push(
-          this.prisma.customerLoyaltyTransaction.create({
+        ops.push((tx) =>
+          tx.customerLoyaltyTransaction.create({
             data: {
               customerId: customerForLoyalty.id,
               restaurantId,
@@ -975,14 +1291,14 @@ export class OrdersService {
         );
       }
       if (pointsEarned.gt(0)) {
-        ops.push(
-          this.prisma.customer.update({
+        ops.push((tx) =>
+          tx.customer.update({
             where: { id: customerForLoyalty.id },
             data: { loyaltyPoints: { increment: pointsEarned } },
           }),
         );
-        ops.push(
-          this.prisma.customerLoyaltyTransaction.create({
+        ops.push((tx) =>
+          tx.customerLoyaltyTransaction.create({
             data: {
               customerId: customerForLoyalty.id,
               restaurantId,
@@ -996,8 +1312,8 @@ export class OrdersService {
       }
     }
 
-    ops.push(
-      this.prisma.order.update({
+    ops.push((tx) =>
+      tx.order.update({
         where: { id: orderId },
         data: {
           status: shouldOpenBill ? OrderStatus.OPEN : OrderStatus.CLOSED,
@@ -1033,7 +1349,8 @@ export class OrdersService {
           receivedByUserId,
           customerId: dto.customer?.id,
           customerName: deliveryCustomerName ?? dto.customer?.name ?? null,
-          customerMobile: deliveryCustomerMobile ?? dto.customer?.mobileNumber ?? null,
+          customerMobile:
+            deliveryCustomerMobile ?? dto.customer?.mobileNumber ?? null,
           ...(deliveryAddress ? { deliveryAddress } : {}),
           loyaltyPointsUsed: pointsUsed,
           loyaltyPointsEarned: pointsEarned,
@@ -1044,8 +1361,8 @@ export class OrdersService {
       }),
     );
 
-    ops.push(
-      this.prisma.order.update({
+    ops.push((tx) =>
+      tx.order.update({
         where: { id: orderId },
         data: {
           lines: {
@@ -1104,14 +1421,14 @@ export class OrdersService {
     );
 
     for (const [inventoryItemId, need] of consumption) {
-      ops.push(
-        this.prisma.inventoryItem.update({
+      ops.push((tx) =>
+        tx.inventoryItem.update({
           where: { id: inventoryItemId },
           data: { currentStock: { decrement: need } },
         }),
       );
-      ops.push(
-        this.prisma.inventoryMovement.create({
+      ops.push((tx) =>
+        tx.inventoryMovement.create({
           data: {
             restaurantId,
             inventoryItemId,
@@ -1124,46 +1441,92 @@ export class OrdersService {
       );
     }
 
-    if (oldOrder.tableId) {
-      if (!shouldOpenBill || tableId !== oldOrder.tableId || dto.saleType !== MenuType.DINEIN) {
-        ops.push(
-          this.releaseTableForOrderOp(
-            oldOrder.tableId,
-            orderId,
-          ) as unknown as Prisma.PrismaPromise<unknown>,
-        );
+    const oldTableId = oldOrder.tableId;
+    if (oldTableId) {
+      if (
+        !shouldOccupyTable ||
+        tableId !== oldTableId ||
+        dto.saleType !== MenuType.DINEIN
+      ) {
+        ops.push((tx) => this.releaseTableForOrderOp(oldTableId, orderId, tx));
       }
     }
 
-    if (shouldOpenBill && tableId && (tableId !== oldOrder.tableId || oldOrder.status !== OrderStatus.OPEN)) {
-      ops.push(
-        this.lockTableForOrderOp(
-          tableId,
-          orderId,
-        ) as unknown as Prisma.PrismaPromise<unknown>,
-      );
-    }
+    const tableToLock =
+      shouldOccupyTable &&
+      tableId &&
+      (tableId !== oldTableId || oldOrder.status !== OrderStatus.OPEN)
+        ? tableId
+        : null;
+    const finalizing = dto.paymentStatus !== OrderPaymentStatus.PENDING;
+    const finalizeKey = dto.idempotencyKey?.trim();
 
     try {
-      await this.prisma.$transaction(ops);
-      await this.prisma.orderAuditEvent.create({
-        data: {
-          orderId: orderId,
-          restaurantId,
-          actorUserId: actor.sub,
-          eventType: OrderAuditEventType.CLOSED,
-          note: 'Order updated and finalized',
+      await this.prisma.$transaction(
+        async (tx) => {
+          // Claim the order first. The row stays locked until commit, so a
+          // concurrent retry waits and then fails here instead of applying
+          // the stock/loyalty reversal a second time.
+          const claimed = await tx.order.updateMany({
+            where: {
+              id: orderId,
+              restaurantId,
+              paymentStatus: OrderPaymentStatus.PENDING,
+              status: { notIn: [OrderStatus.VOIDED, OrderStatus.CLEARED] },
+              updatedAt: oldOrder.updatedAt,
+            },
+            data: {
+              updatedAt: new Date(),
+              ...(finalizing && finalizeKey
+                ? { idempotencyKey: finalizeKey }
+                : {}),
+            },
+          });
+          if (claimed.count !== 1) {
+            throw new ConflictException(
+              'This order was changed by another request. Refresh and try again.',
+            );
+          }
+
+          for (const op of ops) {
+            await op(tx);
+          }
+
+          if (tableToLock) {
+            const lock = await this.lockTableForOrderOp(
+              tableToLock,
+              orderId,
+              tx,
+            );
+            if (lock.count !== 1) {
+              throw new BadRequestException(
+                'Table is currently occupied by another open bill.',
+              );
+            }
+          }
+
+          await tx.orderAuditEvent.create({
+            data: {
+              orderId: orderId,
+              restaurantId,
+              actorUserId: actor.sub,
+              eventType: OrderAuditEventType.CLOSED,
+              note: 'Order updated and finalized',
+            },
+          });
         },
-      });
+        { maxWait: 10_000, timeout: 30_000 },
+      );
     } catch (err) {
+      if (err instanceof HttpException) throw err;
       throw new BadRequestException(
-        `Could not update inventory for this order. ${getPublicErrorMessage(err)}`,
+        `Could not update this order. Nothing was saved. ${getPublicErrorMessage(err)}`,
       );
     }
 
     const updated = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: this.orderInclude,
+      include: this.orderWriteInclude,
     });
     return { order: updated, warnings };
   }
@@ -1177,14 +1540,33 @@ export class OrdersService {
     });
   }
 
-  private mapSaleRow(s: any) {
+  listWaiterPendingOrders(actor: AuthUser) {
+    if (actor.role !== Role.WAITER) {
+      throw new ForbiddenException(
+        'Only waiters can list waiter pending orders.',
+      );
+    }
+    const restaurantId = this.requireRestaurant(actor);
+    return this.prisma.order.findMany({
+      where: {
+        restaurantId,
+        orderType: OrderType.SALE,
+        paymentStatus: OrderPaymentStatus.PENDING,
+        status: OrderStatus.OPEN,
+        OR: [{ waiterUserId: actor.sub }, { placedByUserId: actor.sub }],
+      },
+      include: this.orderInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  private mapSaleRow(s: OrderWithDetails) {
     const extraChargeAmount = s.extraCharges.reduce(
-      (sum: any, e: any) => sum.add(new Prisma.Decimal(e.amount.toString())),
+      (sum, e) => sum.add(new Prisma.Decimal(e.amount.toString())),
       new Prisma.Decimal(0),
     );
     const lineDiscounts = s.lines.reduce(
-      (sum: any, line: any) =>
-        sum.add(new Prisma.Decimal(line.discount.toString())),
+      (sum, line) => sum.add(new Prisma.Decimal(line.discount.toString())),
       new Prisma.Decimal(0),
     );
 
@@ -1238,14 +1620,16 @@ export class OrdersService {
     };
     if (pendingOnly) {
       whereClause.paymentStatus = OrderPaymentStatus.PENDING;
-      whereClause.status = { not: OrderStatus.VOIDED };
+      whereClause.status = {
+        notIn: [OrderStatus.VOIDED, OrderStatus.CLEARED],
+      };
     }
     const sales = await this.prisma.order.findMany({
       where: whereClause,
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });
-    return sales.map(this.mapSaleRow.bind(this));
+    return sales.map((s) => this.mapSaleRow(s));
   }
 
   async listPendingByRegisterId(registerId: string, restaurantId: string) {
@@ -1254,13 +1638,13 @@ export class OrdersService {
         registerId,
         restaurantId,
         paymentStatus: OrderPaymentStatus.PENDING,
-        status: { not: OrderStatus.VOIDED },
+        status: { notIn: [OrderStatus.VOIDED, OrderStatus.CLEARED] },
         orderType: OrderType.SALE,
       },
       include: this.orderInclude,
       orderBy: { createdAt: 'desc' },
     });
-    return sales.map(this.mapSaleRow.bind(this));
+    return sales.map((s) => this.mapSaleRow(s));
   }
 
   async getById(actor: AuthUser, orderId: string) {
@@ -1272,6 +1656,7 @@ export class OrdersService {
     if (!order) {
       throw new NotFoundException('Order not found.');
     }
+    this.assertWaiterCanAccessOrder(actor, order);
 
     const menuItemIds = order.lines.map((l) => l.menuItemId);
     const menuItems = await this.prisma.menuItem.findMany({
@@ -1306,7 +1691,7 @@ export class OrdersService {
       orderBy: { invoiceDate: 'desc' },
     });
 
-    return sales.map(this.mapSaleRow.bind(this));
+    return sales.map((s) => this.mapSaleRow(s));
   }
 
   async todayPaymentSummary(actor: AuthUser) {
@@ -1434,6 +1819,9 @@ export class OrdersService {
     if (existing.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Order is already voided.');
     }
+    if (existing.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot void a cleared order.');
+    }
 
     let customer: { id: string; loyaltyPoints: Prisma.Decimal } | null = null;
     if (existing.customerId) {
@@ -1552,6 +1940,9 @@ export class OrdersService {
     if (existing.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot mark a voided order as waste.');
     }
+    if (existing.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot mark a cleared order as waste.');
+    }
     if (existing.orderType === OrderType.WASTE) {
       throw new BadRequestException('Order is already marked as waste.');
     }
@@ -1621,6 +2012,9 @@ export class OrdersService {
     }
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot settle a voided order.');
+    }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot settle a cleared order.');
     }
     if (order.orderType !== OrderType.SALE) {
       throw new BadRequestException('Only sale orders can be credit-settled.');
@@ -1759,6 +2153,11 @@ export class OrdersService {
           `Cannot settle a voided order: ${item.orderId}`,
         );
       }
+      if (order.status === OrderStatus.CLEARED) {
+        throw new BadRequestException(
+          `Cannot settle a cleared order: ${item.orderId}`,
+        );
+      }
       if (order.orderType !== OrderType.SALE) {
         throw new BadRequestException(
           `Only sale orders can be credit-settled: ${item.orderId}`,
@@ -1878,6 +2277,9 @@ export class OrdersService {
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot refund a voided order.');
     }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot refund a cleared order.');
+    }
     if (order.orderType !== OrderType.SALE) {
       throw new BadRequestException('Only sale orders can be refunded.');
     }
@@ -1965,13 +2367,11 @@ export class OrdersService {
       );
     }
 
-    let activeRegisterAccountId: string | undefined;
-    if (actor.registerId) {
-      const activeAccount = await this.prisma.registerAccount.findFirst({
-        where: { registerId: actor.registerId, closedAt: null },
-      });
-      activeRegisterAccountId = activeAccount?.id;
-    }
+    const refundRegister = await this.resolveRefundRegisterAccount(
+      restaurantId,
+      order.registerId,
+      actor.registerId,
+    );
 
     const refundMethods = dto.refunds?.length
       ? dto.refunds
@@ -1994,6 +2394,13 @@ export class OrdersService {
       );
     }
 
+    const cashRefund = refundMethods.reduce((sum, rm) => {
+      if (rm.method !== OrderPayMethod.CASH || rm.amount <= 0) {
+        return sum;
+      }
+      return sum.add(new Prisma.Decimal(rm.amount.toFixed(2)));
+    }, new Prisma.Decimal(0));
+
     const refundOps: Prisma.PrismaPromise<unknown>[] = [];
     for (const [orderLineId, qtyDelta] of lineQtyUpdates) {
       refundOps.push(
@@ -2015,13 +2422,24 @@ export class OrdersService {
           this.prisma.orderRefund.create({
             data: {
               orderId,
-              registerAccountId: activeRegisterAccountId,
+              registerAccountId: refundRegister?.id,
               method: rm.method,
               amount: rm.amount,
             },
           }),
         );
       }
+    }
+    if (refundRegister && !refundRegister.isOpen && cashRefund.gt(0)) {
+      refundOps.push(
+        this.prisma.registerAccount.update({
+          where: { id: refundRegister.id },
+          data: {
+            closingBalance: { decrement: cashRefund },
+            closingBalanceOnHand: { decrement: cashRefund },
+          },
+        }),
+      );
     }
     refundOps.push(
       this.createAuditEventOp(
@@ -2059,6 +2477,9 @@ export class OrdersService {
     }
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot close a voided order.');
+    }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot close a cleared order.');
     }
     if (order.status === OrderStatus.CLOSED) {
       throw new BadRequestException('Order is already closed.');
@@ -2289,7 +2710,7 @@ export class OrdersService {
       new Prisma.Decimal(0),
     );
 
-    const seq = await (this.prisma as any).restaurant.update({
+    const seq = await this.prisma.restaurant.update({
       where: { id: restaurantId },
       data: { invoiceSequence: { increment: 1 } },
       select: { invoiceSequence: true },
@@ -2465,6 +2886,9 @@ export class OrdersService {
     if (order.status === OrderStatus.VOIDED) {
       throw new BadRequestException('Cannot print KOT for a voided order.');
     }
+    if (order.status === OrderStatus.CLEARED) {
+      throw new BadRequestException('Cannot print KOT for a cleared order.');
+    }
     const where: Prisma.OrderLineWhereInput = {
       orderId,
       ...(dto.orderLineIds?.length ? { id: { in: dto.orderLineIds } } : {}),
@@ -2496,10 +2920,31 @@ export class OrdersService {
     });
   }
 
+  private publicOrderItemsTotal(dto: CreatePublicOrderDto): number {
+    return dto.items.reduce((sum, item) => {
+      const addonsTotal = (item.addons ?? []).reduce(
+        (addonSum, addon) => addonSum + addon.price * addon.quantity,
+        0,
+      );
+      return sum + item.price * item.quantity + addonsTotal;
+    }, 0);
+  }
+
   async createPublicOrder(dto: CreatePublicOrderDto) {
     const restaurant = await this.prisma.restaurant.findUnique({
       where: { id: dto.restaurantId },
-      select: { id: true },
+      select: {
+        id: true,
+        deliveryEnabled: true,
+        deliveryZones: {
+          select: {
+            id: true,
+            name: true,
+            deliveryAmount: true,
+            points: true,
+          },
+        },
+      },
     });
     if (!restaurant) {
       throw new NotFoundException('Restaurant not found.');
@@ -2516,11 +2961,49 @@ export class OrdersService {
     }
 
     if (!dto.customerName || !dto.customerMobile) {
-      throw new BadRequestException('Customer name and mobile number are required.');
+      throw new BadRequestException(
+        'Customer name and mobile number are required.',
+      );
     }
 
-    if (dto.saleType === MenuType.DELIVERY && !dto.deliveryAddress) {
-      throw new BadRequestException('Delivery address is required for delivery orders.');
+    let deliveryAmount = 0;
+    let deliveryZoneId: string | null = null;
+    let deliveryLat: number | null = null;
+    let deliveryLng: number | null = null;
+    let totalAmount = dto.totalAmount;
+
+    if (dto.saleType === MenuType.DELIVERY) {
+      if (!restaurant.deliveryEnabled) {
+        throw new BadRequestException(
+          'Delivery is not available for this restaurant.',
+        );
+      }
+      if (!dto.deliveryAddress?.trim()) {
+        throw new BadRequestException(
+          'Delivery address is required for delivery orders.',
+        );
+      }
+      if (dto.deliveryLat == null || dto.deliveryLng == null) {
+        throw new BadRequestException(
+          'deliveryLat and deliveryLng are required for delivery orders.',
+        );
+      }
+
+      const zone = findInnermostZone(
+        { lat: dto.deliveryLat, lng: dto.deliveryLng },
+        restaurant.deliveryZones,
+      );
+      if (!zone) {
+        throw new BadRequestException(
+          'Delivery is not available at this location.',
+        );
+      }
+
+      deliveryAmount = Number(zone.deliveryAmount.toString());
+      deliveryZoneId = zone.id;
+      deliveryLat = dto.deliveryLat;
+      deliveryLng = dto.deliveryLng;
+      totalAmount = this.publicOrderItemsTotal(dto) + deliveryAmount;
     }
 
     return this.prisma.publicOrder.create({
@@ -2529,8 +3012,13 @@ export class OrdersService {
         saleType: dto.saleType,
         customerName: dto.customerName,
         customerMobile: dto.customerMobile,
-        deliveryAddress: dto.saleType === MenuType.DELIVERY ? dto.deliveryAddress : null,
-        totalAmount: new Prisma.Decimal(dto.totalAmount.toFixed(2)),
+        deliveryAddress:
+          dto.saleType === MenuType.DELIVERY ? dto.deliveryAddress : null,
+        deliveryLat,
+        deliveryLng,
+        deliveryAmount: new Prisma.Decimal(deliveryAmount.toFixed(2)),
+        deliveryZoneId,
+        totalAmount: new Prisma.Decimal(totalAmount.toFixed(2)),
         remarks: dto.remarks || null,
         lines: {
           create: dto.items.map((item) => ({
@@ -2554,6 +3042,9 @@ export class OrdersService {
         },
       },
       include: {
+        deliveryZone: {
+          select: { id: true, name: true, deliveryAmount: true },
+        },
         lines: {
           include: {
             addons: true,
@@ -2568,6 +3059,9 @@ export class OrdersService {
     const order = await this.prisma.publicOrder.findFirst({
       where: { id, restaurantId },
       include: {
+        deliveryZone: {
+          select: { id: true, name: true, deliveryAmount: true },
+        },
         lines: {
           include: {
             addons: true,
@@ -2589,6 +3083,9 @@ export class OrdersService {
         status: 'PENDING',
       },
       include: {
+        deliveryZone: {
+          select: { id: true, name: true, deliveryAmount: true },
+        },
         lines: {
           include: {
             addons: true,
@@ -2628,5 +3125,280 @@ export class OrdersService {
       where: { id },
       data: { status: 'DENIED' },
     });
+  }
+
+  private emptyToNull(value?: string | null): string | null {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  private formatAddonSummary(
+    addons: { addonName: string; quantity: Prisma.Decimal }[],
+  ): string | null {
+    if (addons.length === 0) return null;
+    return addons
+      .map((addon) => {
+        const qty = Number(addon.quantity.toString());
+        return qty > 1 ? `${addon.addonName} × ${qty}` : addon.addonName;
+      })
+      .join(', ');
+  }
+
+  private mapClearedOrder(row: {
+    id: string;
+    orderId: string | null;
+    invoiceId: string | null;
+    saleType: MenuType;
+    tableName: string | null;
+    waiterName: string | null;
+    customerName: string | null;
+    customerMobile: string | null;
+    cashierName: string;
+    totalAmount: Prisma.Decimal;
+    remarks: string | null;
+    clearedAt: Date;
+    createdAt: Date;
+    lines: {
+      id: string;
+      menuItemName: string;
+      variantName: string | null;
+      quantity: Prisma.Decimal;
+      unitPrice: Prisma.Decimal;
+      netAmount: Prisma.Decimal;
+      addonSummary: string | null;
+    }[];
+  }) {
+    return {
+      id: row.id,
+      orderId: row.orderId,
+      invoiceId: row.invoiceId,
+      saleType: row.saleType,
+      tableName: row.tableName,
+      waiterName: row.waiterName,
+      customerName: row.customerName,
+      customerMobile: row.customerMobile,
+      cashierName: row.cashierName,
+      totalAmount: this.decimalToNumber(row.totalAmount),
+      remarks: row.remarks,
+      clearedAt: row.clearedAt,
+      createdAt: row.createdAt,
+      lines: row.lines.map((line) => ({
+        id: line.id,
+        menuItemName: line.menuItemName,
+        variantName: line.variantName,
+        quantity: Number(line.quantity.toString()),
+        unitPrice: this.decimalToNumber(line.unitPrice),
+        netAmount: this.decimalToNumber(line.netAmount),
+        addonSummary: line.addonSummary,
+      })),
+    };
+  }
+
+  async createClearedOrder(actor: AuthUser, dto: CreateClearedOrderDto) {
+    const restaurantId = this.requireRestaurant(actor);
+    const cashier = await this.prisma.user.findFirst({
+      where: { id: actor.sub },
+      select: { name: true },
+    });
+    const cashierUserId = actor.sub;
+    const cashierName =
+      this.emptyToNull(dto.cashierName) ?? cashier?.name ?? 'Cashier';
+
+    const requestedOrderId = this.emptyToNull(dto.orderId);
+    const isServerOrder =
+      Boolean(requestedOrderId) && !requestedOrderId!.startsWith('local-');
+
+    if (isServerOrder && requestedOrderId) {
+      const order = await this.prisma.order.findFirst({
+        where: { id: requestedOrderId, restaurantId },
+        include: {
+          lines: { include: { addons: true } },
+          payments: { select: { id: true } },
+          table: { select: { id: true, name: true } },
+          waiter: { select: { id: true, name: true } },
+          customer: { select: { id: true, name: true, mobileNumber: true } },
+        },
+      });
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+      if (order.status === OrderStatus.CLEARED) {
+        throw new ConflictException('Order is already cleared.');
+      }
+      // Unpaid takeaway/delivery orders are saved as CLOSED + PENDING, so
+      // "pending" (as in the POS pending list) is any non-voided unpaid sale.
+      const clearableStatuses: OrderStatus[] = [
+        OrderStatus.OPEN,
+        OrderStatus.CLOSED,
+      ];
+      if (
+        !clearableStatuses.includes(order.status) ||
+        order.orderType !== OrderType.SALE ||
+        order.paymentStatus !== OrderPaymentStatus.PENDING ||
+        order.payments.length > 0
+      ) {
+        throw new BadRequestException(
+          'Only pending (unpaid) orders can be cleared.',
+        );
+      }
+
+      const kotLines = order.lines.filter((line) => line.kotPrintedAt);
+      const sourceLines = kotLines.length > 0 ? kotLines : order.lines;
+      if (sourceLines.length === 0) {
+        throw new BadRequestException('No order lines to clear.');
+      }
+      // When only part of the order reached the kitchen, the snapshot total
+      // must match the snapshot lines, not the whole bill.
+      const totalAmount =
+        sourceLines.length === order.lines.length
+          ? order.totalAmount
+          : sourceLines.reduce(
+              (sum, line) =>
+                sum.add(new Prisma.Decimal(line.netAmount.toString())),
+              new Prisma.Decimal(0),
+            );
+
+      const created = await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            restaurantId,
+            status: { in: clearableStatuses },
+            paymentStatus: OrderPaymentStatus.PENDING,
+          },
+          data: { status: OrderStatus.CLEARED },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            'Order changed while clearing. Refresh and try again.',
+          );
+        }
+        if (order.tableId) {
+          await this.releaseTableForOrderOp(order.tableId, order.id, tx);
+        }
+        // Return the stock the order consumed, the same way voidOrder does.
+        const usedMovements = await tx.inventoryMovement.findMany({
+          where: { orderId: order.id, kind: InventoryMovementKind.ORDER_USE },
+          select: { inventoryItemId: true, quantityDelta: true },
+        });
+        for (const m of usedMovements) {
+          const restoreQty = new Prisma.Decimal(m.quantityDelta.toString()).mul(
+            -1,
+          );
+          await tx.inventoryItem.update({
+            where: { id: m.inventoryItemId },
+            data: { currentStock: { increment: restoreQty } },
+          });
+          await tx.inventoryMovement.create({
+            data: {
+              restaurantId,
+              inventoryItemId: m.inventoryItemId,
+              quantityDelta: restoreQty,
+              kind: InventoryMovementKind.VOID_RESTORE,
+              description: 'clear restore',
+              orderId: order.id,
+            },
+          });
+        }
+        await tx.orderAuditEvent.create({
+          data: {
+            orderId: order.id,
+            restaurantId,
+            actorUserId: actor.sub,
+            eventType: OrderAuditEventType.CLEARED,
+          },
+        });
+        return tx.clearedOrder.create({
+          data: {
+            restaurantId,
+            orderId: order.id,
+            invoiceId: order.invoiceId,
+            saleType: order.saleType,
+            tableId: order.tableId,
+            tableName: order.table?.name ?? this.emptyToNull(dto.tableName),
+            waiterUserId: order.waiterUserId,
+            waiterName: order.waiter?.name ?? this.emptyToNull(dto.waiterName),
+            customerId: order.customerId,
+            customerName:
+              this.emptyToNull(order.customerName) ??
+              order.customer?.name ??
+              this.emptyToNull(dto.customerName),
+            customerMobile:
+              this.emptyToNull(order.customerMobile) ??
+              order.customer?.mobileNumber ??
+              this.emptyToNull(dto.customerMobile),
+            cashierUserId,
+            cashierName,
+            registerId: order.registerId ?? actor.registerId,
+            totalAmount,
+            remarks: order.remarks,
+            lines: {
+              create: sourceLines.map((line) => ({
+                menuItemName: line.menuItemName,
+                variantName: line.variantName,
+                quantity: line.quantity,
+                unitPrice: line.unitPrice,
+                netAmount: line.netAmount,
+                addonSummary: this.formatAddonSummary(line.addons),
+              })),
+            },
+          },
+          include: { lines: true },
+        });
+      });
+      return this.mapClearedOrder(created);
+    }
+
+    const snapshotLines = dto.lines ?? [];
+    if (snapshotLines.length === 0) {
+      throw new BadRequestException(
+        'Order lines are required when no server order is provided.',
+      );
+    }
+
+    const created = await this.prisma.clearedOrder.create({
+      data: {
+        restaurantId,
+        orderId: null,
+        invoiceId: this.emptyToNull(dto.invoiceId),
+        saleType: dto.saleType ?? MenuType.DINEIN,
+        tableId: this.emptyToNull(dto.tableId),
+        tableName: this.emptyToNull(dto.tableName),
+        waiterUserId: this.emptyToNull(dto.waiterUserId),
+        waiterName: this.emptyToNull(dto.waiterName),
+        customerId: this.emptyToNull(dto.customerId),
+        customerName: this.emptyToNull(dto.customerName),
+        customerMobile: this.emptyToNull(dto.customerMobile),
+        cashierUserId,
+        cashierName,
+        registerId: this.emptyToNull(dto.registerId) ?? actor.registerId,
+        totalAmount: new Prisma.Decimal(
+          Number.isFinite(dto.totalAmount) ? Number(dto.totalAmount) : 0,
+        ),
+        remarks: this.emptyToNull(dto.remarks),
+        lines: {
+          create: snapshotLines.map((line) => ({
+            menuItemName: line.menuItemName.trim(),
+            variantName: this.emptyToNull(line.variantName),
+            quantity: new Prisma.Decimal(line.quantity),
+            unitPrice: new Prisma.Decimal(line.unitPrice),
+            netAmount: new Prisma.Decimal(line.netAmount),
+            addonSummary: this.emptyToNull(line.addonSummary),
+          })),
+        },
+      },
+      include: { lines: true },
+    });
+    return this.mapClearedOrder(created);
+  }
+
+  async listClearedOrders(actor: AuthUser) {
+    const restaurantId = this.requireRestaurant(actor);
+    const rows = await this.prisma.clearedOrder.findMany({
+      where: { restaurantId },
+      include: { lines: true },
+      orderBy: { clearedAt: 'desc' },
+    });
+    return rows.map((row) => this.mapClearedOrder(row));
   }
 }

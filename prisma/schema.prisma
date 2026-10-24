@@ -26,6 +26,12 @@ enum ServiceChargeType {
   PERCENTAGE
 }
 
+enum DefaultBillPrintType {
+  HARDCOPY
+  SOFTCOPY
+  ASK_EVERY_TIME
+}
+
 model Restaurant {
   id                         String                       @id
   name                       String
@@ -49,6 +55,7 @@ model Restaurant {
   loyaltyPercentage          Decimal                      @default(0) @db.Decimal(5, 2)
   users                      User[]
   customers                  Customer[]
+  customerEvents             CustomerEvent[]
   suppliers                  Supplier[]
   menuCategories             MenuCategory[]
   menuItems                  MenuItem[]
@@ -60,7 +67,9 @@ model Restaurant {
   inventoryItems             InventoryItem[]
   purchases                  Purchase[]
   purchaseDrafts             PurchaseDraft[]
+  purchaseReturns            PurchaseReturn[]
   expenses                   Expense[]
+  expenseCategories          ExpenseCategory[]
   orders                     Order[]
   loyaltyTransactions        CustomerLoyaltyTransaction[]
   registers                  Register[]
@@ -83,11 +92,17 @@ model Restaurant {
   registerCashMovements      RegisterCashMovement[]
   publicOrders               PublicOrder[]
   cashierNotes               CashierNote[]
+  clearedOrders              ClearedOrder[]
   brandColor                 String?
   imagePreviewOnPosScreen    Boolean                      @default(true)
   serviceChargeEnabled       Boolean                      @default(false)
   serviceChargeType          ServiceChargeType            @default(PERCENTAGE)
   serviceChargeValue         Decimal                      @default(0) @db.Decimal(12, 2)
+  deliveryEnabled            Boolean                      @default(false)
+  deliveryLat                Float?
+  deliveryLng                Float?
+  deliveryZones              DeliveryZone[]
+  defaultBillPrintType       DefaultBillPrintType         @default(HARDCOPY)
 }
 
 enum PrintSettingType {
@@ -112,17 +127,6 @@ model SystemConfig {
   updatedAt    DateTime @updatedAt
 }
 
-enum ExpenseCategory {
-  CLEANING
-  DEFAULT
-  INSTALLMENTS
-  KITCHEN
-  MARKETING
-  STAFF_SALARY
-  STAFF_UTILITY
-  UTILITY
-}
-
 enum ExpensePaymentMethod {
   CASH
   CREDIT
@@ -130,6 +134,21 @@ enum ExpensePaymentMethod {
   UPI
   CARD
   OTHER
+}
+
+model ExpenseCategory {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  status       Boolean    @default(true)
+  expenses     Expense[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId])
+  @@map("expense_categories")
 }
 
 model Expense {
@@ -140,7 +159,8 @@ model Expense {
   refNo             String?
   payeeName         String?
   description       String?
-  category          ExpenseCategory
+  categoryId        String
+  category          ExpenseCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   paymentMethod     ExpensePaymentMethod
   amount            Decimal              @db.Decimal(12, 2)
   createdByUserId   String
@@ -154,32 +174,35 @@ model Expense {
 }
 
 model User {
-  id                     String                   @id @default(cuid())
-  name                   String
-  passwordHash           String
-  role                   Role
-  isActive               Boolean                  @default(true)
-  restaurantId           String?
-  restaurant             Restaurant?              @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
-  refreshSessions        RefreshSession[]
-  purchasesCreated       Purchase[]               @relation("PurchaseCreator")
-  purchaseDrafts         PurchaseDraft[]          @relation("PurchaseDraftCreator")
-  expensesCreated        Expense[]                @relation("ExpenseCreator")
-  ordersPlaced           Order[]                  @relation("OrderPlacedBy")
-  ordersReceived         Order[]                  @relation("OrderReceivedBy")
-  ordersWaited           Order[]                  @relation("OrderWaiter")
-  ordersWasted           Order[]                  @relation("OrderWastedBy")
-  ordersClosed           Order[]                  @relation("OrderClosedBy")
-  orderAuditEvents       OrderAuditEvent[]
-  registerSessions       CashierRegisterSession[]
-  openedRegisterAccounts RegisterAccount[]        @relation("AccountOpenedBy")
-  closedRegisterAccounts RegisterAccount[]        @relation("AccountClosedBy")
-  pettyCashOpenings      PettyCashOpening[]
-  pettyCashEntries       PettyCashEntry[]
-  registerCashMovements  RegisterCashMovement[]
-  cashierNotes           CashierNote[]
-  createdAt              DateTime                 @default(now())
-  updatedAt              DateTime                 @updatedAt
+  id                       String                   @id @default(cuid())
+  name                     String
+  passwordHash             String
+  role                     Role
+  isActive                 Boolean                  @default(true)
+  restaurantId             String?
+  restaurant               Restaurant?              @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  refreshSessions          RefreshSession[]
+  purchasesCreated         Purchase[]               @relation("PurchaseCreator")
+  purchaseDrafts           PurchaseDraft[]          @relation("PurchaseDraftCreator")
+  purchaseReturnsCreated   PurchaseReturn[]         @relation("PurchaseReturnCreator")
+  purchaseReturnsCancelled PurchaseReturn[]         @relation("PurchaseReturnCanceller")
+  expensesCreated          Expense[]                @relation("ExpenseCreator")
+  ordersPlaced             Order[]                  @relation("OrderPlacedBy")
+  ordersReceived           Order[]                  @relation("OrderReceivedBy")
+  ordersWaited             Order[]                  @relation("OrderWaiter")
+  ordersWasted             Order[]                  @relation("OrderWastedBy")
+  ordersClosed             Order[]                  @relation("OrderClosedBy")
+  orderAuditEvents         OrderAuditEvent[]
+  registerSessions         CashierRegisterSession[]
+  openedRegisterAccounts   RegisterAccount[]        @relation("AccountOpenedBy")
+  closedRegisterAccounts   RegisterAccount[]        @relation("AccountClosedBy")
+  pettyCashOpenings        PettyCashOpening[]
+  pettyCashEntries         PettyCashEntry[]
+  registerCashMovements    RegisterCashMovement[]
+  cashierNotes             CashierNote[]
+  customerEventsCreated    CustomerEvent[]          @relation("CustomerEventCreator")
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
 
   @@unique([restaurantId, name])
 }
@@ -223,10 +246,28 @@ model Customer {
   restaurant          Restaurant                   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   orders              Order[]
   loyaltyTransactions CustomerLoyaltyTransaction[]
+  events              CustomerEvent[]
   createdAt           DateTime                     @default(now())
   updatedAt           DateTime                     @updatedAt
 
   @@unique([restaurantId, mobileNumber])
+}
+
+model CustomerEvent {
+  id              String     @id @default(cuid())
+  name            String
+  eventDate       DateTime   @db.Date
+  customerId      String
+  customer        Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  restaurantId    String
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  createdByUserId String?
+  createdBy       User?      @relation("CustomerEventCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([customerId, eventDate])
+  @@index([restaurantId, eventDate])
 }
 
 model Supplier {
@@ -266,6 +307,11 @@ enum PurchasePaymentStatus {
   CREDIT
 }
 
+enum PurchaseReturnStatus {
+  ACTIVE
+  CANCELLED
+}
+
 enum VariantCategory {
   SIZE
 }
@@ -281,6 +327,7 @@ model MenuCategory {
   restaurantId String
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   name         String
+  iconUrl      String?
   status       Boolean    @default(true)
   menuItems    MenuItem[]
   createdAt    DateTime   @default(now())
@@ -454,6 +501,7 @@ model InventoryItem {
   currentStock               Decimal                     @default(0) @db.Decimal(14, 4)
   expiryDate                 DateTime?
   purchaseItems              PurchaseItem[]
+  purchaseReturnLines        PurchaseReturnLine[]
   menuItemIngredients        MenuItemIngredient[]
   menuItemAddonIngredients   MenuItemAddonIngredient[]
   menuItemVariantIngredients MenuItemVariantIngredient[]
@@ -482,6 +530,7 @@ model Purchase {
   subTotal           Decimal               @db.Decimal(12, 3)
   items              PurchaseItem[]
   payments           PurchasePayment[]
+  returns            PurchaseReturn[]
   inventoryMovements InventoryMovement[]
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
@@ -499,18 +548,71 @@ model PurchaseDraft {
 }
 
 model PurchaseItem {
-  id              String        @id @default(cuid())
+  id              String               @id @default(cuid())
   purchaseId      String
-  purchase        Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  purchase        Purchase             @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   inventoryItemId String
-  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  inventoryItem   InventoryItem        @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
   itemName        String
-  quantity        Decimal       @db.Decimal(12, 3)
+  quantity        Decimal              @db.Decimal(12, 3)
   description     String?
-  purchasePrice   Decimal       @db.Decimal(12, 3)
-  sellingPrice    Decimal       @db.Decimal(12, 3)
-  total           Decimal       @db.Decimal(12, 3)
-  createdAt       DateTime      @default(now())
+  purchasePrice   Decimal              @db.Decimal(12, 3)
+  sellingPrice    Decimal              @db.Decimal(12, 3)
+  total           Decimal              @db.Decimal(12, 3)
+  returnLines     PurchaseReturnLine[]
+  createdAt       DateTime             @default(now())
+}
+
+/// Goods sent back to the supplier. The original purchase is never edited:
+/// the return's value first reduces what is owed (appliedToOutstanding) and
+/// any excess is refunded by the supplier (refundAmount, cash or bank).
+model PurchaseReturn {
+  id                   String                    @id @default(cuid())
+  restaurantId         String
+  restaurant           Restaurant                @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  purchaseId           String
+  purchase             Purchase                  @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  returnDate           DateTime                  @default(now())
+  reason               String?
+  totalValue           Decimal                   @db.Decimal(12, 3)
+  appliedToOutstanding Decimal                   @db.Decimal(12, 3)
+  refundAmount         Decimal                   @db.Decimal(12, 3)
+  refundMethod         PurchaseSettlementMethod?
+  registerId           String?
+  register             Register?                 @relation(fields: [registerId], references: [id], onDelete: SetNull)
+  registerAccountId    String?
+  registerAccount      RegisterAccount?          @relation(fields: [registerAccountId], references: [id], onDelete: SetNull)
+  status               PurchaseReturnStatus      @default(ACTIVE)
+  createdByUserId      String
+  createdBy            User                      @relation("PurchaseReturnCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  cancelledAt          DateTime?
+  cancelledByUserId    String?
+  cancelledBy          User?                     @relation("PurchaseReturnCanceller", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  cancelReason         String?
+  lines                PurchaseReturnLine[]
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+
+  @@index([restaurantId, returnDate])
+  @@index([purchaseId])
+  @@index([registerAccountId])
+}
+
+model PurchaseReturnLine {
+  id               String         @id @default(cuid())
+  purchaseReturnId String
+  purchaseReturn   PurchaseReturn @relation(fields: [purchaseReturnId], references: [id], onDelete: Cascade)
+  purchaseItemId   String
+  purchaseItem     PurchaseItem   @relation(fields: [purchaseItemId], references: [id], onDelete: Restrict)
+  inventoryItemId  String
+  inventoryItem    InventoryItem  @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  itemName         String
+  quantity         Decimal        @db.Decimal(12, 3)
+  unitPrice        Decimal        @db.Decimal(12, 3)
+  total            Decimal        @db.Decimal(12, 3)
+
+  @@index([purchaseReturnId])
+  @@index([purchaseItemId])
 }
 
 model PurchasePayment {
@@ -531,6 +633,7 @@ enum OrderStatus {
   OPEN
   CLOSED
   VOIDED
+  CLEARED
 }
 
 enum OrderPaymentStatus {
@@ -566,6 +669,7 @@ enum InventoryMovementKind {
   ORDER_USE
   VOID_RESTORE
   MANUAL_ADJUST
+  PURCHASE_RETURN
 }
 
 model InventoryMovement {
@@ -640,12 +744,58 @@ model Order {
   inventoryMovements   InventoryMovement[]
   loyaltyTransactions  CustomerLoyaltyTransaction[]
   auditEvents          OrderAuditEvent[]
+  clearedOrders        ClearedOrder[]
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
 
   @@unique([restaurantId, idempotencyKey])
   @@unique([restaurantId, invoiceId])
   @@index([restaurantId, tableId, createdAt])
+}
+
+model ClearedOrder {
+  id             String             @id @default(cuid())
+  restaurantId   String
+  restaurant     Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderId        String?
+  order          Order?             @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  invoiceId      String?
+  saleType       MenuType           @default(DINEIN)
+  tableId        String?
+  tableName      String?
+  waiterUserId   String?
+  waiterName     String?
+  customerId     String?
+  customerName   String?
+  customerMobile String?
+  cashierUserId  String
+  cashierName    String
+  registerId     String?
+  totalAmount    Decimal            @db.Decimal(12, 2)
+  remarks        String?
+  clearedAt      DateTime           @default(now())
+  lines          ClearedOrderLine[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([orderId, restaurantId])
+  @@index([restaurantId, clearedAt])
+  @@map("clearedOrders")
+}
+
+model ClearedOrderLine {
+  id             String       @id @default(cuid())
+  clearedOrderId String
+  clearedOrder   ClearedOrder @relation(fields: [clearedOrderId], references: [id], onDelete: Cascade)
+  menuItemName   String
+  variantName    String?
+  quantity       Decimal      @db.Decimal(12, 3)
+  unitPrice      Decimal      @db.Decimal(12, 2)
+  netAmount      Decimal      @db.Decimal(12, 2)
+  addonSummary   String?
+
+  @@index([clearedOrderId])
+  @@map("clearedOrderLines")
 }
 
 model Register {
@@ -665,6 +815,7 @@ model Register {
   updatedAt           DateTime                 @updatedAt
   expenses            Expense[]
   purchasePayments    PurchasePayment[]
+  purchaseReturns     PurchaseReturn[]
   refreshSessions     RefreshSession[]
 
   @@unique([restaurantId, name])
@@ -726,6 +877,7 @@ model RegisterAccount {
   refunds          OrderRefund[]
   expenses         Expense[]
   purchasePayments PurchasePayment[]
+  purchaseReturns  PurchaseReturn[]
   cashMovements    RegisterCashMovement[]
 
   @@index([restaurantId, registerId, closedAt])
@@ -961,6 +1113,7 @@ enum OrderAuditEventType {
   TABLE_MERGED
   KOT_PRINTED
   SPLIT
+  CLEARED
 }
 
 model OrderAuditEvent {
@@ -994,6 +1147,11 @@ model PublicOrder {
   customerName    String
   customerMobile  String
   deliveryAddress String?
+  deliveryLat     Float?
+  deliveryLng     Float?
+  deliveryAmount  Decimal           @default(0) @db.Decimal(12, 2)
+  deliveryZoneId  String?
+  deliveryZone    DeliveryZone?     @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
   status          PublicOrderStatus @default(PENDING)
   totalAmount     Decimal           @db.Decimal(12, 2)
   remarks         String?
@@ -1001,6 +1159,21 @@ model PublicOrder {
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
+  @@index([restaurantId])
+}
+
+model DeliveryZone {
+  id             String        @id @default(cuid())
+  restaurantId   String
+  restaurant     Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name           String
+  deliveryAmount Decimal       @db.Decimal(12, 2)
+  points         Json
+  publicOrders   PublicOrder[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([restaurantId, name])
   @@index([restaurantId])
 }
 

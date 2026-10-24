@@ -7,7 +7,6 @@ import { MenuType } from '@prisma/client';
 
 describe('PublicOrdersController', () => {
   let controller: PublicOrdersController;
-  let service: OrdersService;
 
   const mockOrdersService = {
     createPublicOrder: jest.fn(),
@@ -26,7 +25,6 @@ describe('PublicOrdersController', () => {
     }).compile();
 
     controller = module.get<PublicOrdersController>(PublicOrdersController);
-    service = module.get<OrdersService>(OrdersService);
   });
 
   afterEach(() => {
@@ -69,7 +67,7 @@ describe('PublicOrdersController', () => {
 
       const result = await controller.createPublicOrder(dto);
 
-      expect(service.createPublicOrder).toHaveBeenCalledWith(dto);
+      expect(mockOrdersService.createPublicOrder).toHaveBeenCalledWith(dto);
       expect(result).toEqual(mockCreatedOrder);
     });
 

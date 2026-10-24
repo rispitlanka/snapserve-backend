@@ -79,7 +79,10 @@ export class CreatePublicOrderDto {
   @IsString()
   restaurantId!: string;
 
-  @ApiProperty({ enum: MenuType, description: 'Order sale type (DINEIN, TAKE_AWAY, or DELIVERY)' })
+  @ApiProperty({
+    enum: MenuType,
+    description: 'Order sale type (DINEIN, TAKE_AWAY, or DELIVERY)',
+  })
   @IsEnum(MenuType)
   @IsIn([MenuType.DINEIN, MenuType.TAKE_AWAY, MenuType.DELIVERY])
   saleType!: MenuType;
@@ -99,6 +102,24 @@ export class CreatePublicOrderDto {
   @IsString()
   @IsNotEmpty()
   deliveryAddress?: string;
+
+  @ApiPropertyOptional({
+    description: 'Required for DELIVERY. Customer pin latitude on the map.',
+    example: 9.6615,
+  })
+  @ValidateIf((dto: CreatePublicOrderDto) => dto.saleType === MenuType.DELIVERY)
+  @IsNumber()
+  @Type(() => Number)
+  deliveryLat?: number;
+
+  @ApiPropertyOptional({
+    description: 'Required for DELIVERY. Customer pin longitude on the map.',
+    example: 80.0255,
+  })
+  @ValidateIf((dto: CreatePublicOrderDto) => dto.saleType === MenuType.DELIVERY)
+  @IsNumber()
+  @Type(() => Number)
+  deliveryLng?: number;
 
   @ApiProperty()
   @IsNumber()

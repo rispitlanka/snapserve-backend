@@ -29,13 +29,15 @@ import type { AuthUser } from '../common/types/auth-user.type';
 import { AddIngredientDto } from './dto/add-ingredient.dto';
 import { AddAddonToMenuItemDto } from './dto/add-addon-to-menu-item.dto';
 import { CreateAddonDto } from './dto/create-addon.dto';
-import { CreateMenuCategoryDto } from './dto/create-menu-category.dto';
 import { CloudinaryService } from './cloudinary.service';
 import { CreateVariantDto } from './dto/create-variant.dto';
 import { UpdateAddonDto } from './dto/update-addon.dto';
-import { UpdateMenuCategoryDto } from './dto/update-menu-category.dto';
-import { UpdateMenuItemDto } from './dto/update-menu-item.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
+import {
+  hasUpdateMenuCategoryPayload,
+  parseCreateMenuCategoryFromBody,
+  parseUpdateMenuCategoryFromBody,
+} from './menu-category-form.util';
 import {
   hasUpdateMenuItemPayload,
   parseCreateMenuItemFromDataField,
@@ -183,7 +185,7 @@ export class MenuController {
   }
 
   @ApiOperation({ summary: 'Get all menu items' })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get('items')
   listMenuItems(@CurrentUser() actor: AuthUser) {
     return this.menuService.listMenuItems(actor);
@@ -244,28 +246,96 @@ export class MenuController {
     return this.menuService.updateMenuItem(actor, id, dto);
   }
 
-  @ApiOperation({ summary: 'Create menu category' })
+  @ApiOperation({
+    summary: 'Create menu category',
+    description:
+      'JSON body { name, status?, iconUrl? } or multipart/form-data with field "data" (JSON) and optional field "icon" (image file).',
+  })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', example: 'Starters' },
+        status: { type: 'boolean', example: true },
+        iconUrl: { type: 'string' },
+        data: {
+          type: 'string',
+          description:
+            'Optional JSON string of { name, status?, iconUrl? } when using multipart.',
+        },
+        icon: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional category icon image',
+        },
+      },
+    },
+  })
+  @UseInterceptors(FileInterceptor('icon', menuItemImageMulterOptions))
   @Post('categories')
-  createCategory(
+  async createCategory(
     @CurrentUser() actor: AuthUser,
-    @Body() dto: CreateMenuCategoryDto,
+    @Body() body: Record<string, unknown>,
+    @UploadedFile() icon?: Express.Multer.File,
   ) {
+    const dto = parseCreateMenuCategoryFromBody(body ?? {});
+    if (icon) {
+      dto.iconUrl = await this.cloudinaryService.uploadMenuCategoryIcon(icon);
+    }
     return this.menuService.createCategory(actor, dto);
   }
 
   @ApiOperation({ summary: 'Get all menu categories' })
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('categories')
   listCategories(@CurrentUser() actor: AuthUser) {
     return this.menuService.listCategories(actor);
   }
 
-  @ApiOperation({ summary: 'Update menu category' })
+  @ApiOperation({
+    summary: 'Update menu category',
+    description:
+      'JSON body { name?, status?, iconUrl? } or multipart/form-data with optional "data" (JSON) and/or "icon" file.',
+  })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', example: 'Starters' },
+        status: { type: 'boolean', example: true },
+        iconUrl: { type: 'string' },
+        data: {
+          type: 'string',
+          description:
+            'Optional JSON string of { name?, status?, iconUrl? } when using multipart.',
+        },
+        icon: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional category icon image',
+        },
+      },
+    },
+  })
+  @UseInterceptors(FileInterceptor('icon', menuItemImageMulterOptions))
   @Patch('categories/:id')
-  updateCategory(
+  async updateCategory(
     @CurrentUser() actor: AuthUser,
     @Param('id') id: string,
-    @Body() dto: UpdateMenuCategoryDto,
+    @Body() body: Record<string, unknown>,
+    @UploadedFile() icon?: Express.Multer.File,
   ) {
+    const dto = parseUpdateMenuCategoryFromBody(body ?? {});
+    if (icon) {
+      dto.iconUrl = await this.cloudinaryService.uploadMenuCategoryIcon(icon);
+    }
+    if (!hasUpdateMenuCategoryPayload(dto)) {
+      throw new BadRequestException(
+        'Send at least one of: name, status, iconUrl, or an icon file.',
+      );
+    }
     return this.menuService.updateCategory(actor, id, dto);
   }
 

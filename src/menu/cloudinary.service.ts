@@ -39,6 +39,10 @@ export class CloudinaryService {
     return this.uploadImage(file, 'snapserve/restaurant-logos');
   }
 
+  async uploadMenuCategoryIcon(file: Express.Multer.File): Promise<string> {
+    return this.uploadImage(file, 'snapserve/menu-categories');
+  }
+
   private async uploadImage(
     file: Express.Multer.File,
     folder: string,

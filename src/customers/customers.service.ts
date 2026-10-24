@@ -1,13 +1,64 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, OrderType, Prisma } from '@prisma/client';
+import {
+  OrderAuditEventType,
+  OrderStatus,
+  OrderType,
+  Prisma,
+} from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateCustomerEventDto } from './dto/create-customer-event.dto';
 import { CreateCustomerDto } from './dto/create-customer.dto';
+
+const EVENT_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+const toDateOnlyString = (value: Date): string =>
+  value.toISOString().slice(0, 10);
+
+const parseEventDate = (value: string): Date => {
+  const ymd = value.trim().slice(0, 10);
+  if (!EVENT_DATE_ONLY.test(ymd)) {
+    throw new BadRequestException('Event date must be YYYY-MM-DD.');
+  }
+  const [year, month, day] = ymd.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    throw new BadRequestException('Invalid event date.');
+  }
+  return parsed;
+};
+
+const mapCustomerEvent = (event: {
+  id: string;
+  name: string;
+  eventDate: Date;
+  customerId: string;
+  restaurantId: string;
+  createdByUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  createdBy?: { id: string; name: string } | null;
+}) => ({
+  id: event.id,
+  name: event.name,
+  eventDate: toDateOnlyString(event.eventDate),
+  customerId: event.customerId,
+  restaurantId: event.restaurantId,
+  createdByUserId: event.createdByUserId,
+  createdBy: event.createdBy ?? null,
+  createdAt: event.createdAt,
+  updatedAt: event.updatedAt,
+});
 
 @Injectable()
 export class CustomersService {
@@ -39,15 +90,34 @@ export class CustomersService {
     }
   }
 
-  list(actor: AuthUser) {
+  async list(actor: AuthUser) {
     if (!actor.restaurantId) {
       throw new ForbiddenException('Restaurant context is required.');
     }
 
-    return this.prisma.customer.findMany({
+    const customers = await this.prisma.customer.findMany({
       where: { restaurantId: actor.restaurantId },
+      include: {
+        events: {
+          orderBy: { eventDate: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            eventDate: true,
+          },
+        },
+      },
       orderBy: { createdAt: 'desc' },
     });
+
+    return customers.map((customer) => ({
+      ...customer,
+      events: customer.events.map((event) => ({
+        id: event.id,
+        name: event.name,
+        eventDate: toDateOnlyString(event.eventDate),
+      })),
+    }));
   }
 
   private async assertCustomerInRestaurant(
@@ -114,6 +184,11 @@ export class CustomersService {
         placedBy: { select: { id: true, name: true } },
         receivedBy: { select: { id: true, name: true } },
         register: true,
+        auditEvents: {
+          where: { eventType: OrderAuditEventType.CREDIT_SETTLED },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, payload: true, createdAt: true },
+        },
       },
       orderBy: { invoiceDate: 'desc' },
     });
@@ -124,6 +199,25 @@ export class CustomersService {
         settlementTimes.length > 0
           ? new Date(Math.max(...settlementTimes))
           : null;
+
+      const creditSettlements = o.auditEvents.map((event) => {
+        const payload =
+          event.payload && typeof event.payload === 'object'
+            ? (event.payload as Record<string, unknown>)
+            : {};
+        const amount = Number(payload.amount ?? 0);
+        const matchedPayment = o.payments.find(
+          (p) =>
+            p.createdAt.getTime() === event.createdAt.getTime() &&
+            Number(p.amount) === amount,
+        );
+        return {
+          id: event.id,
+          amount: Number.isFinite(amount) ? amount : 0,
+          method: matchedPayment?.method ?? null,
+          settledAt: event.createdAt,
+        };
+      });
 
       return {
         id: o.id,
@@ -144,6 +238,7 @@ export class CustomersService {
           amount: p.amount,
           settledAt: p.createdAt,
         })),
+        creditSettlements,
         extraCharges: o.extraCharges,
         placedBy: o.placedBy,
         receivedBy: o.receivedBy,
@@ -242,5 +337,83 @@ export class CustomersService {
       loyaltyPoints: customer.loyaltyPoints,
       transactions,
     };
+  }
+
+  async listEvents(actor: AuthUser, customerId: string) {
+    const restaurantId = actor.restaurantId;
+    if (!restaurantId) {
+      throw new ForbiddenException('Restaurant context is required.');
+    }
+    const realCustomerId = await this.assertCustomerInRestaurant(
+      customerId,
+      restaurantId,
+    );
+
+    const events = await this.prisma.customerEvent.findMany({
+      where: { customerId: realCustomerId, restaurantId },
+      include: {
+        createdBy: { select: { id: true, name: true } },
+      },
+      orderBy: [{ eventDate: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    return events.map(mapCustomerEvent);
+  }
+
+  async createEvent(
+    actor: AuthUser,
+    customerId: string,
+    dto: CreateCustomerEventDto,
+  ) {
+    const restaurantId = actor.restaurantId;
+    if (!restaurantId) {
+      throw new ForbiddenException('Restaurant context is required.');
+    }
+    const realCustomerId = await this.assertCustomerInRestaurant(
+      customerId,
+      restaurantId,
+    );
+
+    const name = dto.name.trim();
+    if (!name) {
+      throw new BadRequestException('Event name is required.');
+    }
+
+    const event = await this.prisma.customerEvent.create({
+      data: {
+        name,
+        eventDate: parseEventDate(dto.eventDate),
+        customerId: realCustomerId,
+        restaurantId,
+        createdByUserId: actor.sub,
+      },
+      include: {
+        createdBy: { select: { id: true, name: true } },
+      },
+    });
+
+    return mapCustomerEvent(event);
+  }
+
+  async deleteEvent(actor: AuthUser, customerId: string, eventId: string) {
+    const restaurantId = actor.restaurantId;
+    if (!restaurantId) {
+      throw new ForbiddenException('Restaurant context is required.');
+    }
+    const realCustomerId = await this.assertCustomerInRestaurant(
+      customerId,
+      restaurantId,
+    );
+
+    const event = await this.prisma.customerEvent.findFirst({
+      where: { id: eventId, customerId: realCustomerId, restaurantId },
+      select: { id: true },
+    });
+    if (!event) {
+      throw new NotFoundException('Customer event not found.');
+    }
+
+    await this.prisma.customerEvent.delete({ where: { id: event.id } });
+    return { id: event.id, deleted: true };
   }
 }

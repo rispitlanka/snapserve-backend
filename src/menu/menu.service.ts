@@ -17,6 +17,7 @@ import { UpdateAddonDto } from './dto/update-addon.dto';
 import { UpdateMenuCategoryDto } from './dto/update-menu-category.dto';
 import { UpdateMenuItemDto } from './dto/update-menu-item.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
+import { formatDeliveryZone } from '../restaurants/delivery-zone.util';
 
 @Injectable()
 export class MenuService {
@@ -77,6 +78,7 @@ export class MenuService {
       data: {
         restaurantId,
         name: dto.name,
+        iconUrl: dto.iconUrl?.trim() || null,
         status: dto.status ?? true,
       },
     });
@@ -109,6 +111,9 @@ export class MenuService {
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.iconUrl !== undefined
+          ? { iconUrl: dto.iconUrl.trim() || null }
+          : {}),
       },
     });
   }
@@ -329,42 +334,69 @@ export class MenuService {
       }
     }
 
-    return this.prisma.menuItem.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
-        ...(dto.menuType !== undefined ? { menuTypes: dto.menuType } : {}),
-        ...(dto.kotEnabled !== undefined ? { kotEnabled: dto.kotEnabled } : {}),
-        ...(dto.cost !== undefined
-          ? { cost: new Prisma.Decimal(dto.cost.toFixed(2)) }
-          : {}),
-        ...(dto.menuImage !== undefined ? { imageUrl: dto.menuImage } : {}),
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
-        ...(dto.varients !== undefined
-          ? {
-              variants: {
-                deleteMany: {},
-                create: dto.varients.map((v) => ({
-                  variantId: v.id,
-                  variantPrice: new Prisma.Decimal(v.varientPrice.toFixed(2)),
-                })),
-              },
-            }
-          : {}),
-        ...(dto.addons !== undefined
-          ? {
-              addons: {
-                deleteMany: {},
-                create: dto.addons.map((a) => ({
-                  addonId: a.id,
-                  addonsPrice: new Prisma.Decimal(a.addonsPrice.toFixed(2)),
-                })),
-              },
-            }
-          : {}),
-      },
-      include: this.menuItemDetailInclude,
+    return this.prisma.$transaction(async (tx) => {
+      await tx.menuItem.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.categoryId !== undefined
+            ? { categoryId: dto.categoryId }
+            : {}),
+          ...(dto.menuType !== undefined ? { menuTypes: dto.menuType } : {}),
+          ...(dto.kotEnabled !== undefined
+            ? { kotEnabled: dto.kotEnabled }
+            : {}),
+          ...(dto.cost !== undefined
+            ? { cost: new Prisma.Decimal(dto.cost.toFixed(2)) }
+            : {}),
+          ...(dto.menuImage !== undefined ? { imageUrl: dto.menuImage } : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+        },
+      });
+
+      // Sync in place: deleting and recreating rows would cascade-delete their ingredients.
+      if (dto.varients !== undefined) {
+        const prices = new Map(
+          dto.varients.map((v) => [
+            v.id,
+            new Prisma.Decimal(v.varientPrice.toFixed(2)),
+          ]),
+        );
+        await tx.menuItemVariant.deleteMany({
+          where: { menuItemId: id, variantId: { notIn: [...prices.keys()] } },
+        });
+        for (const [variantId, variantPrice] of prices) {
+          await tx.menuItemVariant.upsert({
+            where: { menuItemId_variantId: { menuItemId: id, variantId } },
+            create: { menuItemId: id, variantId, variantPrice },
+            update: { variantPrice },
+          });
+        }
+      }
+
+      if (dto.addons !== undefined) {
+        const prices = new Map(
+          dto.addons.map((a) => [
+            a.id,
+            new Prisma.Decimal(a.addonsPrice.toFixed(2)),
+          ]),
+        );
+        await tx.menuItemAddon.deleteMany({
+          where: { menuItemId: id, addonId: { notIn: [...prices.keys()] } },
+        });
+        for (const [addonId, addonsPrice] of prices) {
+          await tx.menuItemAddon.upsert({
+            where: { menuItemId_addonId: { menuItemId: id, addonId } },
+            create: { menuItemId: id, addonId, addonsPrice },
+            update: { addonsPrice },
+          });
+        }
+      }
+
+      return tx.menuItem.findUniqueOrThrow({
+        where: { id },
+        include: this.menuItemDetailInclude,
+      });
     });
   }
 
@@ -550,7 +582,7 @@ export class MenuService {
     );
     this.assertUnitMatchesInventory(inv.unit, dto.unit);
 
-    await (this.prisma as any).menuItemVariantIngredient.upsert({
+    await this.prisma.menuItemVariantIngredient.upsert({
       where: {
         menuItemVariantId_inventoryItemId: {
           menuItemVariantId: miv.id,
@@ -582,15 +614,28 @@ export class MenuService {
         id: true,
         name: true,
         logoUrl: true,
+        brandColor: true,
         addressLine1: true,
         addressLine2: true,
         city: true,
         mobileNumber: true,
+        deliveryEnabled: true,
+        deliveryLat: true,
+        deliveryLng: true,
       },
     });
     if (!restaurant) {
       throw new NotFoundException('Restaurant not found.');
     }
+
+    const deliveryZones = restaurant.deliveryEnabled
+      ? (
+          await this.prisma.deliveryZone.findMany({
+            where: { restaurantId },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).map(formatDeliveryZone)
+      : [];
 
     const categories = await this.prisma.menuCategory.findMany({
       where: { restaurantId, status: true },
@@ -623,6 +668,7 @@ export class MenuService {
       restaurant,
       categories,
       items,
+      deliveryZones,
     };
   }
 }

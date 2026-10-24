@@ -10,6 +10,8 @@ import {
   OrderStatus,
   OrderType,
   Prisma,
+  PurchaseReturnStatus,
+  PurchaseSettlementMethod,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { EmailService } from '../common/email/email.service';
@@ -201,6 +203,29 @@ export class RegistersService {
         )
         .catch(() => {});
     }
+
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.refreshSession.updateMany({
+        where: {
+          revokedAt: null,
+          OR: [{ userId: actor.sub }, { registerId: actor.registerId }],
+        },
+        data: { revokedAt: now },
+      }),
+      this.prisma.register.updateMany({
+        where: { id: actor.registerId, restaurantId },
+        data: { occupiedBySessionId: null },
+      }),
+      this.prisma.cashierRegisterSession.updateMany({
+        where: {
+          registerId: actor.registerId,
+          restaurantId,
+          endedAt: null,
+        },
+        data: { endedAt: now },
+      }),
+    ]);
 
     return closedAccount;
   }
@@ -433,6 +458,7 @@ export class RegistersService {
       sessionExpenses,
       sessionPurchases,
       sessionPettyCash,
+      sessionPurchaseRefunds,
     ] = await Promise.all([
       this.prisma.order.findMany({
         where: {
@@ -499,6 +525,15 @@ export class RegistersService {
         },
         select: { amount: true },
       }),
+      // Cash the supplier handed back for returned purchase goods.
+      this.prisma.purchaseReturn.findMany({
+        where: {
+          registerAccountId: account.id,
+          status: PurchaseReturnStatus.ACTIVE,
+          refundMethod: PurchaseSettlementMethod.CASH,
+        },
+        select: { refundAmount: true },
+      }),
     ]);
 
     let cashPayment = new Prisma.Decimal(0);
@@ -516,6 +551,7 @@ export class RegistersService {
     let totalExpenses = new Prisma.Decimal(0);
     let totalPurchases = new Prisma.Decimal(0);
     let pettyCashReimbursement = new Prisma.Decimal(0);
+    let purchaseRefundCash = new Prisma.Decimal(0);
 
     for (const order of closedOrders) {
       if (order.paymentStatus === OrderPaymentStatus.CREDIT) {
@@ -593,6 +629,12 @@ export class RegistersService {
       );
     }
 
+    for (const refund of sessionPurchaseRefunds) {
+      purchaseRefundCash = purchaseRefundCash.add(
+        new Prisma.Decimal(refund.refundAmount.toString()),
+      );
+    }
+
     // We will recalculate paymentReceived below instead of using the raw aggregated sum
 
     const openingBalance = new Prisma.Decimal(
@@ -604,6 +646,7 @@ export class RegistersService {
       .sub(cashOutTotal)
       .sub(totalExpenses)
       .sub(totalPurchases)
+      .add(purchaseRefundCash)
       .sub(pettyCashReimbursement);
 
     // Subtract creditSettlementCash from cashPayment so it only represents standard cash sales in the UI
@@ -629,6 +672,7 @@ export class RegistersService {
       cashOutTotal: Number(cashOutTotal.toFixed(2)),
       totalExpenses: Number(totalExpenses.toFixed(2)),
       totalPurchases: Number(totalPurchases.toFixed(2)),
+      purchaseRefundCash: Number(purchaseRefundCash.toFixed(2)),
       pettyCashReimbursement: Number(pettyCashReimbursement.toFixed(2)),
       expectedClosingBalance: Number(expectedClosingBalance.toFixed(2)),
     };

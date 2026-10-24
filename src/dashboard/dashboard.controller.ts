@@ -20,7 +20,7 @@ export class DashboardController {
   @ApiOperation({
     summary: 'Get restaurant admin dashboard summary for a date range',
     description:
-      'Returns Total Sales, Total Expenses, Total Purchases, Total Credit Future Settlement (outstanding customer credit), Net Profit, and Monthly Revenue Trend (net profit per calendar month within the date range) for the given date range (inclusive).',
+      'Returns Total Sales, Total Expenses, Total Purchases, Total Credit Future Settlement (outstanding customer credit), Net Profit, and Monthly Sales Summary (cash + card + bank + credit per calendar month within the date range) for the given date range (inclusive).',
   })
   @Get('summary')
   getSummary(

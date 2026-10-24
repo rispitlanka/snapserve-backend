@@ -30,8 +30,10 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const isSuperAdminLogin = !dto.restaurantId && !dto.name;
-    const isRestaurantLogin = !!dto.restaurantId && !!dto.name;
+    const restaurantId = dto.restaurantId?.trim() || undefined;
+    const name = dto.name?.trim() || undefined;
+    const isSuperAdminLogin = !restaurantId && !name;
+    const isRestaurantLogin = !!restaurantId && !!name;
 
     if (!isSuperAdminLogin && !isRestaurantLogin) {
       throw new BadRequestException(
@@ -44,12 +46,10 @@ export class AuthService {
           where: { role: Role.SUPER_ADMIN },
           include: { restaurant: true },
         })
-      : await this.prisma.user.findUnique({
+      : await this.prisma.user.findFirst({
           where: {
-            restaurantId_name: {
-              restaurantId: dto.restaurantId!,
-              name: dto.name!,
-            },
+            restaurantId: { equals: restaurantId, mode: 'insensitive' },
+            name: { equals: name, mode: 'insensitive' },
           },
           include: { restaurant: true },
         });
@@ -78,7 +78,7 @@ export class AuthService {
     );
     return {
       ...tokens,
-      requiresRegisterSelection: user.role === Role.CASHIER,
+      requiresRegisterSelection: this.needsRegisterSelection(user.role),
       registerId: null,
     };
   }
@@ -136,7 +136,7 @@ export class AuthService {
         accessToken: tokenBundle.accessToken,
         refreshToken: tokenBundle.refreshToken,
         requiresRegisterSelection:
-          session.user.role === Role.CASHIER && !session.registerId,
+          this.needsRegisterSelection(session.user.role) && !session.registerId,
         registerId: session.registerId,
       };
     });
@@ -153,11 +153,23 @@ export class AuthService {
       session.user.restaurantId &&
       session.registerId
     ) {
-      await this.releaseCashierRegister(
-        session.user.id,
-        session.user.restaurantId,
-        session.registerId,
-      );
+      const otherActiveSessions = await this.prisma.refreshSession.count({
+        where: {
+          userId: session.user.id,
+          registerId: session.registerId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          NOT: { tokenHash },
+        },
+      });
+      // Keep the till occupied when the same cashier is still signed in elsewhere.
+      if (otherActiveSessions === 0) {
+        await this.releaseCashierRegister(
+          session.user.id,
+          session.user.restaurantId,
+          session.registerId,
+        );
+      }
     }
     await this.prisma.refreshSession.updateMany({
       where: { tokenHash, revokedAt: null },
@@ -167,13 +179,19 @@ export class AuthService {
   }
 
   async selectRegister(actor: AuthUser, registerId: string) {
-    if (actor.role !== Role.CASHIER) {
-      throw new ForbiddenException('Only cashiers can select a register.');
+    if (!this.needsRegisterSelection(actor.role)) {
+      throw new ForbiddenException(
+        'Only cashiers and waiters can select a register.',
+      );
     }
     if (!actor.restaurantId) {
       throw new ForbiddenException('Restaurant context is required.');
     }
     const restaurantId = actor.restaurantId;
+
+    if (actor.role === Role.WAITER) {
+      return this.selectWaiterRegister(actor, restaurantId, registerId);
+    }
 
     const txResult = await this.prisma.$transaction(
       async (tx) => {
@@ -300,29 +318,54 @@ export class AuthService {
       { timeout: 15000 },
     );
 
-    const [restaurantTemplates, globalTemplates] = await Promise.all([
-      this.prisma.restaurant.findUnique({
-        where: { id: restaurantId },
-        select: { kotTemplate: true, billTemplate: true },
-      }),
-      this.prisma.systemConfig.findUnique({
-        where: { id: 'global' },
-        select: { kotTemplate: true, billTemplate: true },
-      }),
-    ]);
-
     return {
       ...txResult,
-      printTemplates: {
-        BILL:
-          restaurantTemplates?.billTemplate ??
-          globalTemplates?.billTemplate ??
-          null,
-        KOT:
-          restaurantTemplates?.kotTemplate ??
-          globalTemplates?.kotTemplate ??
-          null,
-      },
+      printTemplates: await this.loadPrintTemplates(restaurantId),
+    };
+  }
+
+  private async selectWaiterRegister(
+    actor: AuthUser,
+    restaurantId: string,
+    registerId: string,
+  ) {
+    const tokens = this.buildTokenBundle(
+      actor.sub,
+      actor.role,
+      restaurantId,
+      registerId,
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      const register = await tx.register.findFirst({
+        where: { id: registerId, restaurantId, isActive: true },
+        select: { id: true },
+      });
+      if (!register) {
+        throw new BadRequestException('Register is not available.');
+      }
+
+      await tx.refreshSession.updateMany({
+        where: { userId: actor.sub, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      await tx.refreshSession.create({
+        data: {
+          userId: actor.sub,
+          tokenHash: this.hashToken(tokens.refreshToken),
+          expiresAt: tokens.refreshExpiresAt,
+          registerId,
+        },
+      });
+    });
+
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      requiresRegisterSelection: false,
+      registerId,
+      printTemplates: await this.loadPrintTemplates(restaurantId),
     };
   }
 
@@ -358,6 +401,34 @@ export class AuthService {
     });
 
     return { success: true };
+  }
+
+  private needsRegisterSelection(role: Role): boolean {
+    return role === Role.CASHIER || role === Role.WAITER;
+  }
+
+  private async loadPrintTemplates(restaurantId: string) {
+    const [restaurantTemplates, globalTemplates] = await Promise.all([
+      this.prisma.restaurant.findUnique({
+        where: { id: restaurantId },
+        select: { kotTemplate: true, billTemplate: true },
+      }),
+      this.prisma.systemConfig.findUnique({
+        where: { id: 'global' },
+        select: { kotTemplate: true, billTemplate: true },
+      }),
+    ]);
+
+    return {
+      BILL:
+        restaurantTemplates?.billTemplate ??
+        globalTemplates?.billTemplate ??
+        null,
+      KOT:
+        restaurantTemplates?.kotTemplate ??
+        globalTemplates?.kotTemplate ??
+        null,
+    };
   }
 
   private async issueTokens(

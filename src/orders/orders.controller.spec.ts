@@ -6,7 +6,6 @@ import type { AuthUser } from '../common/types/auth-user.type';
 
 describe('OrdersController', () => {
   let controller: OrdersController;
-  let service: OrdersService;
 
   const mockOrdersService = {
     listPendingPublicOrders: jest.fn(),
@@ -28,6 +27,8 @@ describe('OrdersController', () => {
     splitOrder: jest.fn(),
     markKotPrinted: jest.fn(),
     getPublicOrderById: jest.fn(),
+    createWaiterOrder: jest.fn(),
+    listWaiterPendingOrders: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -42,7 +43,6 @@ describe('OrdersController', () => {
     }).compile();
 
     controller = module.get<OrdersController>(OrdersController);
-    service = module.get<OrdersService>(OrdersService);
   });
 
   afterEach(() => {
@@ -76,8 +76,61 @@ describe('OrdersController', () => {
 
       const result = await controller.listPendingPublicOrders(mockActor);
 
-      expect(service.listPendingPublicOrders).toHaveBeenCalledWith(mockActor);
+      expect(mockOrdersService.listPendingPublicOrders).toHaveBeenCalledWith(
+        mockActor,
+      );
       expect(result).toEqual(mockOrders);
+    });
+  });
+
+  describe('listWaiterPendingOrders', () => {
+    it('should list pending orders for the waiter', async () => {
+      const mockActor: AuthUser = {
+        sub: 'waiter-1',
+        role: Role.WAITER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+      const mockOrders = [{ id: 'order-1', paymentStatus: 'PENDING' }];
+      mockOrdersService.listWaiterPendingOrders.mockResolvedValue(mockOrders);
+
+      const result = await controller.listWaiterPendingOrders(mockActor);
+
+      expect(mockOrdersService.listWaiterPendingOrders).toHaveBeenCalledWith(
+        mockActor,
+      );
+      expect(result).toEqual(mockOrders);
+    });
+  });
+
+  describe('createWaiterOrder', () => {
+    it('should place a waiter pending order', async () => {
+      const mockActor: AuthUser = {
+        sub: 'waiter-1',
+        role: Role.WAITER,
+        restaurantId: 'rest-123',
+        registerId: 'reg-456',
+      };
+      const dto = {
+        saleType: 'TAKE_AWAY' as const,
+        customerName: 'Alice',
+        customerMobile: '0771234567',
+        totalAmount: 10,
+        items: [{ id: 'item-1', name: 'Tea', price: 10, quantity: 1 }],
+      };
+      const created = { order: { id: 'order-1' }, warnings: [] };
+      mockOrdersService.createWaiterOrder.mockResolvedValue(created);
+
+      const result = await controller.createWaiterOrder(
+        mockActor,
+        dto as never,
+      );
+
+      expect(mockOrdersService.createWaiterOrder).toHaveBeenCalledWith(
+        mockActor,
+        dto,
+      );
+      expect(result).toEqual(created);
     });
   });
 
@@ -105,7 +158,7 @@ describe('OrdersController', () => {
         'pub-order-123',
       );
 
-      expect(service.getPublicOrderById).toHaveBeenCalledWith(
+      expect(mockOrdersService.getPublicOrderById).toHaveBeenCalledWith(
         mockActor,
         'pub-order-123',
       );

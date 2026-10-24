@@ -41,7 +41,7 @@ export class PublicOrdersController {
   @ApiOperation({
     summary: 'Create a new public order',
     description:
-      'Allows customers to place orders directly without logging in (e.g. by scanning a QR code at a dining table).',
+      'Allows customers to place orders without logging in. For DELIVERY, send deliveryAddress plus deliveryLat/deliveryLng. The server finds the innermost matching zone, sets deliveryAmount, and adds that fee to the order total. Orders outside every zone are rejected.',
   })
   @ApiBody({ type: CreatePublicOrderDto })
   @ApiCreatedResponse({
@@ -54,7 +54,8 @@ export class PublicOrdersController {
   }
 
   @ApiOperation({
-    summary: 'Check if any register of the restaurant is in use (occupied by a session)',
+    summary:
+      'Check if any register of the restaurant is in use (occupied by a session)',
   })
   @ApiQuery({ name: 'restaurantId', required: true, type: String })
   @Get('register-check')

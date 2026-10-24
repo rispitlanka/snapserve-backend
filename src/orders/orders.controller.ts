@@ -16,12 +16,14 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
 import { CloseOrderDto } from './dto/close-order.dto';
 import {
   CreditSettlementDto,
   BulkCreditSettlementDto,
 } from './dto/credit-settlement.dto';
 import { MarkKotPrintedDto } from './dto/kot.dto';
+import { CreateClearedOrderDto } from './dto/create-cleared-order.dto';
 import { MarkWasteDto } from './dto/mark-waste.dto';
 import { MergeOrdersDto } from './dto/merge-orders.dto';
 import { MoveTableDto } from './dto/move-table.dto';
@@ -48,6 +50,29 @@ export class OrdersController {
   }
 
   @ApiOperation({
+    summary:
+      'Waiter places a pending order on the selected register. Customer name is required; mobile is optional. The cashier on that register sees it as a pending bill.',
+  })
+  @Roles(Role.WAITER)
+  @Post('waiter')
+  createWaiterOrder(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateWaiterOrderDto,
+  ) {
+    return this.ordersService.createWaiterOrder(actor, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'List pending open orders placed by the current waiter. Closed, voided, and paid bills are excluded.',
+  })
+  @Roles(Role.WAITER)
+  @Get(['waiter-pending', 'waiter/pending'])
+  listWaiterPendingOrders(@CurrentUser() actor: AuthUser) {
+    return this.ordersService.listWaiterPendingOrders(actor);
+  }
+
+  @ApiOperation({
     summary: 'Decline/deny a pending public order (cashier/admin)',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
@@ -60,7 +85,7 @@ export class OrdersController {
     summary:
       'Update an existing draft order. Replaces lines, restores old inventory, and deducts new inventory.',
   })
-  @Roles(Role.CASHIER)
+  @Roles(Role.CASHIER, Role.WAITER)
   @Patch(':id')
   update(
     @CurrentUser() actor: AuthUser,
@@ -109,6 +134,29 @@ export class OrdersController {
 
   @ApiOperation({
     summary:
+      'Save a cleared-order snapshot after KOT print when the cashier clears Current Order',
+  })
+  @Roles(Role.CASHIER)
+  @Post('cleared')
+  createClearedOrder(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateClearedOrderDto,
+  ) {
+    return this.ordersService.createClearedOrder(actor, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'List cleared orders (KOT printed then cleared from Current Order)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Get('cleared')
+  listClearedOrders(@CurrentUser() actor: AuthUser) {
+    return this.ordersService.listClearedOrders(actor);
+  }
+
+  @ApiOperation({
+    summary:
       'Get top-selling menu items by quantity sold within a date range (excludes voided orders and returned quantities)',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
@@ -130,7 +178,7 @@ export class OrdersController {
   }
 
   @ApiOperation({ summary: 'Get an order by id for this restaurant' })
-  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get(':id')
   getById(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
     return this.ordersService.getById(actor, id);
@@ -188,7 +236,7 @@ export class OrdersController {
 
   @ApiOperation({
     summary:
-      'Refund returned items for an order. Updates line returned quantities and order refund total.',
+      'Refund returned items for an order. Cash refunds deduct from the order register so the next opening balance is reduced.',
   })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
   @Patch(':id/refund')

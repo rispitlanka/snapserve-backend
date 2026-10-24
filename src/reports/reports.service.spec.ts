@@ -3,10 +3,8 @@ import { ReportsService } from './reports.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   Role,
-  OrderStatus,
   OrderPaymentStatus,
   OrderPayMethod,
-  OrderType,
   Prisma,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
@@ -14,7 +12,6 @@ import { ClosedRegistersReportQueryDto } from './dto/closed-registers-report-que
 
 describe('ReportsService - getClosedRegistersReport', () => {
   let service: ReportsService;
-  let prisma: PrismaService;
 
   const mockPrismaService = {
     registerAccount: {
@@ -37,7 +34,6 @@ describe('ReportsService - getClosedRegistersReport', () => {
     }).compile();
 
     service = module.get<ReportsService>(ReportsService);
-    prisma = module.get<PrismaService>(PrismaService);
   });
 
   afterEach(() => {
@@ -49,6 +45,7 @@ describe('ReportsService - getClosedRegistersReport', () => {
       sub: 'user-admin',
       role: Role.RESTAURANT_ADMIN,
       restaurantId: 'rest-123',
+      registerId: null,
     };
 
     const query: ClosedRegistersReportQueryDto = {
@@ -76,7 +73,12 @@ describe('ReportsService - getClosedRegistersReport', () => {
             paymentStatus: OrderPaymentStatus.CREDIT,
             totalAmount: new Prisma.Decimal('100.00'),
             returnedAmount: new Prisma.Decimal('0.00'),
-            payments: [{ method: OrderPayMethod.CASH, amount: new Prisma.Decimal('20.00') }],
+            payments: [
+              {
+                method: OrderPayMethod.CASH,
+                amount: new Prisma.Decimal('20.00'),
+              },
+            ],
           },
         ],
         payments: [
@@ -128,8 +130,8 @@ describe('ReportsService - getClosedRegistersReport', () => {
 
     const result = await service.getClosedRegistersReport(actor, query);
 
-    expect(prisma.registerAccount.findMany).toHaveBeenCalled();
-    expect(prisma.pettyCashEntry.findMany).toHaveBeenCalled();
+    expect(mockPrismaService.registerAccount.findMany).toHaveBeenCalled();
+    expect(mockPrismaService.pettyCashEntry.findMany).toHaveBeenCalled();
 
     // Verify calculations:
     // Credit Sales: totalAmount(100) - returnedAmount(0) - paid(20) = 80
@@ -154,6 +156,7 @@ describe('ReportsService - getClosedRegistersReport', () => {
       creditSettlementCash: 50,
       cashIn: 30,
       totalCashPurchases: 40,
+      purchaseRefundCash: 0,
       totalCashExpenses: 25,
       pettyCash: 20,
       cashOut: 15,

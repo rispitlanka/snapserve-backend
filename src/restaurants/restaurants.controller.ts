@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -32,10 +33,22 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { CloudinaryService } from '../menu/cloudinary.service';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
-import { parseCreateRestaurantFromDataField } from './restaurant-form.util';
+import {
+  hasUpdateRestaurantPayload,
+  hasUpdateRestaurantProfilePayload,
+  parseCreateRestaurantFromDataField,
+  parseUpdateRestaurantFromBody,
+  parseUpdateRestaurantProfileFromBody,
+} from './restaurant-form.util';
 import { UpdateLoyaltySettingsDto } from './dto/update-loyalty-settings.dto';
+import { UpdatePosSettingsDto } from './dto/update-pos-settings.dto';
 import { UpdateRestaurantDto } from './dto/update-restaurant.dto';
 import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
+import { UpdateDeliverySettingsDto } from './dto/update-delivery-settings.dto';
+import {
+  CreateDeliveryZoneDto,
+  UpdateDeliveryZoneDto,
+} from './dto/create-delivery-zone.dto';
 import { RestaurantsService } from './restaurants.service';
 
 const RESTAURANT_LOGO_FIELD = 'logo';
@@ -159,7 +172,7 @@ export class RestaurantsController {
   @ApiOperation({
     summary: 'Get current restaurant details (restaurant admin and cashier)',
   })
-  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('me')
   getMe(@CurrentUser() actor: AuthUser) {
     return this.restaurantsService.getMe(actor);
@@ -175,13 +188,49 @@ export class RestaurantsController {
   @ApiOperation({
     summary:
       'Update public profile for current restaurant (restaurant admin only). Cannot change business id, type, or legal fields.',
+    description:
+      'JSON body or multipart/form-data with field "data" (JSON of public profile fields) and optional field "logo" (image). Extra fields from GET /restaurants/me are ignored. If "logo" is sent, it is uploaded to Cloudinary and overrides logoUrl.',
+  })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        displayName: { type: 'string' },
+        logoUrl: { type: 'string' },
+        data: {
+          type: 'string',
+          description:
+            'Optional JSON string of profile fields when using multipart.',
+        },
+        logo: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional logo image file (PNG, JPEG, WebP, etc.)',
+        },
+      },
+    },
   })
   @Roles(Role.RESTAURANT_ADMIN)
+  @UseInterceptors(
+    FileInterceptor(RESTAURANT_LOGO_FIELD, restaurantLogoMulterOptions),
+  )
   @Patch('me/profile')
-  updateProfile(
+  async updateProfile(
     @CurrentUser() actor: AuthUser,
-    @Body() dto: UpdateRestaurantProfileDto,
+    @Body() body: Record<string, unknown>,
+    @UploadedFile() logo?: Express.Multer.File,
   ) {
+    const dto: UpdateRestaurantProfileDto =
+      parseUpdateRestaurantProfileFromBody(body ?? {});
+    if (logo) {
+      dto.logoUrl = await this.cloudinaryService.uploadRestaurantLogo(logo);
+    }
+    if (!hasUpdateRestaurantProfilePayload(dto)) {
+      throw new BadRequestException(
+        'Send at least one profile field or a logo file.',
+      );
+    }
     return this.restaurantsService.updateProfile(actor, dto);
   }
 
@@ -196,10 +245,101 @@ export class RestaurantsController {
   }
 
   @ApiOperation({
+    summary: 'Get delivery settings and zones (restaurant admin only)',
+    description:
+      'Returns whether delivery is enabled, the restaurant map pin, and all named delivery zones with prices and polygon points. Zones may nest; the innermost matching zone is used at checkout.',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Get('me/delivery-settings')
+  getDeliverySettings(@CurrentUser() actor: AuthUser) {
+    return this.restaurantsService.getDeliverySettings(actor);
+  }
+
+  @ApiOperation({
+    summary: 'Update delivery settings (restaurant admin only)',
+    description:
+      'Turn delivery on or off and set the restaurant pin (deliveryLat, deliveryLng) on the Sri Lanka map. The pin is required to enable delivery and is used to center the map when drawing zones. Existing zones are kept.',
+  })
+  @ApiBody({ type: UpdateDeliverySettingsDto })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Patch('me/delivery-settings')
+  updateDeliverySettings(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: UpdateDeliverySettingsDto,
+  ) {
+    return this.restaurantsService.updateDeliverySettings(actor, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Get POS settings (default bill print type) for current restaurant (restaurant admin, cashier, waiter)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
+  @Get(['me/pos-settings', '/pos/settings'])
+  getPosSettings(@CurrentUser() actor: AuthUser) {
+    return this.restaurantsService.getPosSettings(actor);
+  }
+
+  @ApiOperation({
+    summary:
+      'Update POS settings (default bill print type) for current restaurant (restaurant admin only)',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Patch(['me/pos-settings', '/pos/settings'])
+  updatePosSettings(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: UpdatePosSettingsDto,
+  ) {
+    return this.restaurantsService.updatePosSettings(actor, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Create a delivery zone (restaurant admin only)',
+    description:
+      'Draw a closed zone on the Sri Lanka map (any number of corners). The last point must be the starting point (A → B → … → A). Name the zone and set the delivery fee. Nested zones are allowed.',
+  })
+  @ApiBody({ type: CreateDeliveryZoneDto })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Post('me/delivery-zones')
+  createDeliveryZone(
+    @CurrentUser() actor: AuthUser,
+    @Body() dto: CreateDeliveryZoneDto,
+  ) {
+    return this.restaurantsService.createDeliveryZone(actor, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Update a delivery zone (restaurant admin only)',
+    description:
+      'Change the zone name, delivery fee, and/or polygon points. New points must form a closed ring that ends at the starting point.',
+  })
+  @ApiBody({ type: UpdateDeliveryZoneDto })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Patch('me/delivery-zones/:id')
+  updateDeliveryZone(
+    @CurrentUser() actor: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateDeliveryZoneDto,
+  ) {
+    return this.restaurantsService.updateDeliveryZone(actor, id, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Delete a delivery zone (restaurant admin only)',
+    description:
+      'Removes the zone. Existing public orders keep their stored delivery amount; the zone link is cleared.',
+  })
+  @Roles(Role.RESTAURANT_ADMIN)
+  @Delete('me/delivery-zones/:id')
+  deleteDeliveryZone(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.restaurantsService.deleteDeliveryZone(actor, id);
+  }
+
+  @ApiOperation({
     summary:
       'Get print settings for the current restaurant by type (restaurant admin and cashier)',
   })
-  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('me/print-settings/:type')
   getPrintSettings(
     @CurrentUser() actor: AuthUser,
@@ -237,10 +377,48 @@ export class RestaurantsController {
   @ApiOperation({
     summary:
       'Update restaurant (super admin only). Can change any field including type and legal.',
+    description:
+      'JSON body or multipart/form-data with field "data" (JSON of UpdateRestaurantDto) and optional field "logo" (image). If "logo" is sent, it is uploaded to Cloudinary and overrides logoUrl.',
+  })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        displayName: { type: 'string' },
+        logoUrl: { type: 'string' },
+        data: {
+          type: 'string',
+          description:
+            'Optional JSON string of restaurant fields when using multipart.',
+        },
+        logo: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional logo image file (PNG, JPEG, WebP, etc.)',
+        },
+      },
+    },
   })
   @Roles(Role.SUPER_ADMIN)
+  @UseInterceptors(
+    FileInterceptor(RESTAURANT_LOGO_FIELD, restaurantLogoMulterOptions),
+  )
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateRestaurantDto) {
+  async update(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @UploadedFile() logo?: Express.Multer.File,
+  ) {
+    const dto: UpdateRestaurantDto = parseUpdateRestaurantFromBody(body ?? {});
+    if (logo) {
+      dto.logoUrl = await this.cloudinaryService.uploadRestaurantLogo(logo);
+    }
+    if (!hasUpdateRestaurantPayload(dto)) {
+      throw new BadRequestException(
+        'Send at least one restaurant field or a logo file.',
+      );
+    }
     return this.restaurantsService.update(id, dto);
   }
 
@@ -296,7 +474,7 @@ export class RestaurantsController {
     summary: 'Get KOT or Bill print template (restaurant admin and cashier)',
     description: 'Returns the saved HTML template for the given type.',
   })
-  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER)
+  @Roles(Role.RESTAURANT_ADMIN, Role.CASHIER, Role.WAITER)
   @Get('me/templates/:type')
   getTemplate(@CurrentUser() actor: AuthUser, @Param('type') typeRaw: string) {
     const type = typeRaw?.toUpperCase() as PrintTemplateType;

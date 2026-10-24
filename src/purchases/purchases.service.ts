@@ -1,6 +1,8 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,6 +11,7 @@ import {
   Prisma,
   PurchasePaymentMethod,
   PurchasePaymentStatus,
+  PurchaseReturnStatus,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { getPublicErrorMessage } from '../common/utils/prisma-error-mapper';
@@ -16,9 +19,57 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PurchaseCreditSettlementDto } from './dto/credit-settlement.dto';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { SavePurchaseDraftDto } from './dto/save-purchase-draft.dto';
+import {
+  purchaseOwed,
+  purchaseRefundedTotal,
+  purchaseReturnedValue,
+} from './purchase-balance';
 
 const MONEY_DECIMAL_PLACES = 3;
 const MONEY_TOLERANCE = 0.001;
+
+const purchaseWithDetailsInclude = {
+  supplier: true,
+  restaurantAdmin: { select: { id: true, name: true } },
+  items: true,
+  payments: true,
+} satisfies Prisma.PurchaseInclude;
+
+type PurchaseWithDetails = Prisma.PurchaseGetPayload<{
+  include: typeof purchaseWithDetailsInclude;
+}>;
+
+const purchaseListInclude = {
+  supplier: true,
+  restaurantAdmin: { select: { id: true, name: true } },
+  items: {
+    include: { inventoryItem: { select: { currentStock: true, unit: true } } },
+  },
+  returns: {
+    include: {
+      lines: true,
+      createdBy: { select: { id: true, name: true } },
+      cancelledBy: { select: { id: true, name: true } },
+    },
+    orderBy: { returnDate: 'desc' as const },
+  },
+  payments: {
+    include: {
+      registerAccount: { select: { closedAt: true } },
+    },
+    orderBy: { createdAt: 'asc' as const },
+  },
+} satisfies Prisma.PurchaseInclude;
+
+type PurchaseListRow = Prisma.PurchaseGetPayload<{
+  include: typeof purchaseListInclude;
+}>;
+
+type PurchaseListPayment = PurchaseListRow['payments'][number];
+type PurchaseListPaymentWithoutRegister = Omit<
+  PurchaseListPayment,
+  'registerAccount'
+>;
 
 @Injectable()
 export class PurchasesService {
@@ -52,9 +103,9 @@ export class PurchasesService {
     return this.createPostedPurchase(actor, dto);
   }
 
-  async createDraft(actor: AuthUser, dto: SavePurchaseDraftDto) {
+  createDraft(actor: AuthUser, dto: SavePurchaseDraftDto) {
     const restaurantId = this.requireRestaurant(actor);
-    return (this.prisma as any).purchaseDraft.create({
+    return this.prisma.purchaseDraft.create({
       data: {
         restaurantId,
         restaurantAdminId: actor.sub,
@@ -65,7 +116,7 @@ export class PurchasesService {
 
   listDrafts(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
-    return (this.prisma as any).purchaseDraft.findMany({
+    return this.prisma.purchaseDraft.findMany({
       where: { restaurantId },
       orderBy: { updatedAt: 'desc' },
     });
@@ -73,7 +124,7 @@ export class PurchasesService {
 
   async getDraftById(actor: AuthUser, id: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const draft = await (this.prisma as any).purchaseDraft.findFirst({
+    const draft = await this.prisma.purchaseDraft.findFirst({
       where: { id, restaurantId },
     });
     if (!draft) {
@@ -84,14 +135,14 @@ export class PurchasesService {
 
   async updateDraft(actor: AuthUser, id: string, dto: SavePurchaseDraftDto) {
     const restaurantId = this.requireRestaurant(actor);
-    const existing = await (this.prisma as any).purchaseDraft.findFirst({
+    const existing = await this.prisma.purchaseDraft.findFirst({
       where: { id, restaurantId },
       select: { id: true },
     });
     if (!existing) {
       throw new NotFoundException('Purchase draft not found.');
     }
-    return (this.prisma as any).purchaseDraft.update({
+    return this.prisma.purchaseDraft.update({
       where: { id },
       data: {
         payload: (dto.payload ?? {}) as Prisma.InputJsonValue,
@@ -101,7 +152,7 @@ export class PurchasesService {
 
   async postDraft(actor: AuthUser, id: string) {
     const restaurantId = this.requireRestaurant(actor);
-    const draft = await (this.prisma as any).purchaseDraft.findFirst({
+    const draft = await this.prisma.purchaseDraft.findFirst({
       where: { id, restaurantId },
     });
     if (!draft) {
@@ -109,11 +160,9 @@ export class PurchasesService {
     }
 
     const dto = this.validateDraftPayloadForPosting(draft.payload);
-    const purchase = await this.createPostedPurchase(actor, dto);
-    await (this.prisma as any).purchaseDraft.delete({
-      where: { id: draft.id },
-    });
-    return purchase;
+    // The draft is deleted in the same transaction as the purchase, so a
+    // retried post can never create the purchase (and its stock) twice.
+    return this.createPostedPurchase(actor, dto, { draftId: draft.id });
   }
 
   private validateDraftPayloadForPosting(
@@ -192,14 +241,26 @@ export class PurchasesService {
         return value;
       };
       const descriptionValue = line.description;
+      let description: string | undefined;
+      if (descriptionValue === undefined || descriptionValue === null) {
+        description = undefined;
+      } else if (typeof descriptionValue === 'string') {
+        description = descriptionValue;
+      } else if (
+        typeof descriptionValue === 'number' &&
+        !Number.isNaN(descriptionValue)
+      ) {
+        description = String(descriptionValue);
+      } else {
+        throw new BadRequestException(
+          `items[${idx}].description must be a string or number.`,
+        );
+      }
       return {
         inventoryItemId: readLineString('inventoryItemId'),
         itemName: readLineString('itemName'),
         quantity: readLineNumber('quantity'),
-        description:
-          descriptionValue === undefined || descriptionValue === null
-            ? undefined
-            : String(descriptionValue),
+        description,
         purchasePrice: readLineNumber('purchasePrice'),
         sellingPrice: readLineNumber('sellingPrice'),
         total: readLineNumber('total'),
@@ -219,7 +280,11 @@ export class PurchasesService {
     };
   }
 
-  private async createPostedPurchase(actor: AuthUser, dto: CreatePurchaseDto) {
+  private async createPostedPurchase(
+    actor: AuthUser,
+    dto: CreatePurchaseDto,
+    options: { draftId?: string } = {},
+  ): Promise<PurchaseWithDetails> {
     const restaurantId = this.requireRestaurant(actor);
     const isCreditPurchase = dto.paymentMethod === PurchasePaymentMethod.CREDIT;
 
@@ -268,105 +333,111 @@ export class PurchasesService {
       );
     }
 
-    const purchase = (await this.prisma.purchase.create({
-      data: {
-        restaurantId,
-        supplierId: dto.supplierId,
-        receiveDate: new Date(dto.receiveDate),
-        // creditDueDate is present in schema but TS types may be stale in some tools,
-        // so we cast the data to avoid overly strict structural checks.
-        creditDueDate: dto.creditDueDate ? new Date(dto.creditDueDate) : null,
-        notes: dto.notes,
-        refNo: dto.refNo,
-        paymentMethod: dto.paymentMethod,
-        paymentStatus:
-          dto.paymentMethod === PurchasePaymentMethod.CREDIT
-            ? PurchasePaymentStatus.CREDIT
-            : PurchasePaymentStatus.PAID,
-        restaurantAdminId: actor.sub,
-        subTotal: this.roundMoney(dto.subTotal),
-        items: {
-          create: dto.items.map((line) => ({
-            inventoryItemId: line.inventoryItemId,
-            itemName: line.itemName,
-            quantity: new Prisma.Decimal(line.quantity),
-            description: line.description ?? 'purchase',
-            purchasePrice: this.roundMoney(line.purchasePrice),
-            sellingPrice: this.roundMoney(line.sellingPrice),
-            total: this.roundMoney(line.total),
-          })),
-        },
-      } as any,
-      include: {
-        supplier: true,
-        restaurantAdmin: { select: { id: true, name: true } },
-        items: true,
-        payments: true,
-      },
-    })) as any;
-
-    if (dto.paymentMethod === PurchasePaymentMethod.CASH && dto.subTotal > 0) {
-      let registerAccountId: string | undefined;
-      if (dto.registerId) {
-        const openAccount = await this.prisma.registerAccount.findFirst({
-          where: { registerId: dto.registerId, restaurantId, closedAt: null },
-          select: { id: true },
-        });
-        if (openAccount) {
-          registerAccountId = openAccount.id;
-        }
-      }
-      const payment = await this.prisma.purchasePayment.create({
-        data: {
-          purchaseId: purchase.id,
-          method: 'CASH',
-          amount: this.roundMoney(dto.subTotal),
-          note: 'Initial cash payment',
-          ...(dto.registerId
-            ? { registerId: dto.registerId, registerAccountId }
-            : {}),
-        },
+    const isCashPayment =
+      dto.paymentMethod === PurchasePaymentMethod.CASH && dto.subTotal > 0;
+    let registerAccountId: string | undefined;
+    if (isCashPayment && dto.registerId) {
+      const openAccount = await this.prisma.registerAccount.findFirst({
+        where: { registerId: dto.registerId, restaurantId, closedAt: null },
+        select: { id: true },
       });
-      purchase.payments.push(payment);
-    } else if (dto.paymentMethod === PurchasePaymentMethod.CASH) {
-      // In case subtotal is 0, we might not want to create a payment, or we do anyway.
-      // But typically we don't need a cash payment of 0.
-    }
-
-    const ops: Prisma.PrismaPromise<unknown>[] = [];
-    for (const pItem of purchase.items) {
-      const qty = new Prisma.Decimal(pItem.quantity.toString());
-      ops.push(
-        this.prisma.inventoryItem.update({
-          where: { id: pItem.inventoryItemId },
-          data: { currentStock: { increment: qty } },
-        }),
-      );
-      ops.push(
-        this.prisma.inventoryMovement.create({
-          data: {
-            restaurantId,
-            inventoryItemId: pItem.inventoryItemId,
-            quantityDelta: qty,
-            kind: InventoryMovementKind.PURCHASE,
-            description: 'purchase',
-            purchaseId: purchase.id,
-          },
-        }),
-      );
-    }
-    try {
-      if (ops.length > 0) {
-        await this.prisma.$transaction(ops);
+      if (openAccount) {
+        registerAccountId = openAccount.id;
       }
-    } catch (err) {
-      await this.prisma.purchase.delete({ where: { id: purchase.id } });
-      throw new BadRequestException(
-        `Could not update inventory for this purchase, so the purchase was rolled back. ${getPublicErrorMessage(err)}`,
-      );
     }
 
-    return purchase;
+    // Purchase, cash payment, stock and stock movements (and the draft, when
+    // posting one) are written in one transaction: any failure, including a
+    // dropped connection, rolls back every step.
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          if (options.draftId) {
+            const removed = await tx.purchaseDraft.deleteMany({
+              where: { id: options.draftId, restaurantId },
+            });
+            if (removed.count !== 1) {
+              throw new ConflictException(
+                'This draft has already been posted.',
+              );
+            }
+          }
+
+          const purchase = await tx.purchase.create({
+            data: {
+              restaurantId,
+              supplierId: dto.supplierId,
+              receiveDate: new Date(dto.receiveDate),
+              creditDueDate: dto.creditDueDate
+                ? new Date(dto.creditDueDate)
+                : null,
+              notes: dto.notes,
+              refNo: dto.refNo,
+              paymentMethod: dto.paymentMethod,
+              paymentStatus:
+                dto.paymentMethod === PurchasePaymentMethod.CREDIT
+                  ? PurchasePaymentStatus.CREDIT
+                  : PurchasePaymentStatus.PAID,
+              restaurantAdminId: actor.sub,
+              subTotal: this.roundMoney(dto.subTotal),
+              items: {
+                create: dto.items.map((line) => ({
+                  inventoryItemId: line.inventoryItemId,
+                  itemName: line.itemName,
+                  quantity: new Prisma.Decimal(line.quantity),
+                  description: line.description ?? 'purchase',
+                  purchasePrice: this.roundMoney(line.purchasePrice),
+                  sellingPrice: this.roundMoney(line.sellingPrice),
+                  total: this.roundMoney(line.total),
+                })),
+              },
+            },
+            include: purchaseWithDetailsInclude,
+          });
+
+          if (isCashPayment) {
+            const payment = await tx.purchasePayment.create({
+              data: {
+                purchaseId: purchase.id,
+                method: 'CASH',
+                amount: this.roundMoney(dto.subTotal),
+                note: 'Initial cash payment',
+                ...(dto.registerId
+                  ? { registerId: dto.registerId, registerAccountId }
+                  : {}),
+              },
+            });
+            purchase.payments.push(payment);
+          }
+
+          for (const pItem of purchase.items) {
+            const qty = new Prisma.Decimal(pItem.quantity.toString());
+            await tx.inventoryItem.update({
+              where: { id: pItem.inventoryItemId },
+              data: { currentStock: { increment: qty } },
+            });
+            await tx.inventoryMovement.create({
+              data: {
+                restaurantId,
+                inventoryItemId: pItem.inventoryItemId,
+                quantityDelta: qty,
+                kind: InventoryMovementKind.PURCHASE,
+                description: 'purchase',
+                purchaseId: purchase.id,
+              },
+            });
+          }
+
+          return purchase;
+        },
+        { maxWait: 10_000, timeout: 30_000 },
+      );
+    } catch (err) {
+      if (err instanceof HttpException) throw err;
+      throw new BadRequestException(
+        `Could not save this purchase. Nothing was saved. ${getPublicErrorMessage(err)}`,
+      );
+    }
   }
 
   async list(actor: AuthUser, registerId?: string) {
@@ -385,44 +456,81 @@ export class PurchasesService {
     const purchases = await this.prisma.purchase
       .findMany({
         where: { restaurantId },
-        include: {
-          supplier: true,
-          restaurantAdmin: { select: { id: true, name: true } },
-          items: true,
-          payments: {
-            include: {
-              registerAccount: { select: { closedAt: true } },
-            },
-            orderBy: { createdAt: 'asc' },
-          },
-        },
+        include: purchaseListInclude,
         orderBy: { receiveDate: 'desc' },
       })
-      .then((rows) =>
+      .then((rows: PurchaseListRow[]) =>
         rows.map((p) => {
           const paidTotal = this.purchasePaidTotal(p.payments);
-          const outstanding = new Prisma.Decimal(p.subTotal.toString()).sub(
-            paidTotal,
-          );
+          const outstanding = purchaseOwed(p);
+
+          // Per line: how much was already returned and how much can still
+          // go back (limited by what is left of the line and by stock).
+          const returnedQtyByItem = new Map<string, Prisma.Decimal>();
+          for (const r of p.returns) {
+            if (r.status !== PurchaseReturnStatus.ACTIVE) continue;
+            for (const l of r.lines) {
+              returnedQtyByItem.set(
+                l.purchaseItemId,
+                (
+                  returnedQtyByItem.get(l.purchaseItemId) ??
+                  new Prisma.Decimal(0)
+                ).add(new Prisma.Decimal(l.quantity.toString())),
+              );
+            }
+          }
+          const items = p.items.map(({ inventoryItem, ...item }) => {
+            const returnedQuantity =
+              returnedQtyByItem.get(item.id) ?? new Prisma.Decimal(0);
+            const remaining = new Prisma.Decimal(item.quantity.toString()).sub(
+              returnedQuantity,
+            );
+            const stock = new Prisma.Decimal(
+              inventoryItem.currentStock.toString(),
+            );
+            const returnable = Prisma.Decimal.max(
+              0,
+              Prisma.Decimal.min(remaining, stock),
+            );
+            return {
+              ...item,
+              unit: inventoryItem.unit,
+              currentStock: stock,
+              returnedQuantity,
+              returnableQuantity: returnable,
+            };
+          });
 
           // Check if register accounts associated with cash payments are closed.
-          const cashPayments = p.payments.filter((pay) => pay.method === 'CASH');
+          const cashPayments = p.payments.filter(
+            (pay) => pay.method === 'CASH',
+          );
+          // Only a cash purchase is final once its register session closes;
+          // a credit purchase's earlier cash settlements don't lock it.
           const isPurchaseRegisterClosed =
+            p.paymentMethod === PurchasePaymentMethod.CASH &&
             cashPayments.length > 0 &&
             cashPayments.some(
-              (pay) => pay.registerAccount && pay.registerAccount.closedAt !== null,
+              (pay) =>
+                pay.registerAccount && pay.registerAccount.closedAt !== null,
             );
 
           // Remove registerAccount from the returned payment objects to keep payload identical to database schema
-          const cleanedPayments = p.payments.map(({ registerAccount, ...payRest }: any) => payRest);
+          const cleanedPayments: PurchaseListPaymentWithoutRegister[] =
+            p.payments.map((pay) => {
+              const { registerAccount, ...payRest } = pay;
+              void registerAccount;
+              return payRest;
+            });
 
           return {
             ...p,
+            items,
             payments: cleanedPayments,
             paidTotal,
-            outstanding: outstanding.lt(0)
-              ? new Prisma.Decimal(0)
-              : outstanding,
+            outstanding,
+            returnedTotal: purchaseReturnedValue(p),
+            refundedTotal: purchaseRefundedTotal(p),
             isRegisterClosed: isPurchaseRegisterClosed,
           };
         }),
@@ -441,76 +549,106 @@ export class PurchasesService {
   ) {
     const restaurantId = this.requireRestaurant(actor);
 
-    const purchase = await this.prisma.purchase.findFirst({
-      where: { id: purchaseId, restaurantId },
-      include: {
-        payments: { orderBy: { createdAt: 'asc' } },
-        supplier: true,
-        restaurantAdmin: { select: { id: true, name: true } },
-        items: true,
-      },
-    });
-    if (!purchase) {
-      throw new NotFoundException('Purchase not found.');
-    }
-    if (purchase.paymentMethod !== PurchasePaymentMethod.CREDIT) {
-      throw new BadRequestException(
-        'Only purchases marked as CREDIT can be settled later.',
-      );
-    }
-
-    const outstanding = new Prisma.Decimal(purchase.subTotal.toString()).sub(
-      this.purchasePaidTotal(purchase.payments),
-    );
-    if (outstanding.lte(0)) {
-      throw new BadRequestException(
-        'This purchase has no outstanding credit balance.',
-      );
-    }
-
     const payAmount = this.roundMoney(dto.amount);
     if (payAmount.lte(0)) {
       throw new BadRequestException('Amount must be greater than zero.');
     }
-    if (payAmount.gt(outstanding)) {
+
+    const isCash = dto.method === 'CASH';
+    if (isCash && !dto.registerId) {
       throw new BadRequestException(
-        `Amount exceeds outstanding balance (${this.decimalToNumber(outstanding)}).`,
+        'Select the register the cash is paid from.',
       );
     }
 
-    const newOutstanding = outstanding.sub(payAmount);
-    const nextStatus = newOutstanding.lte(0)
-      ? PurchasePaymentStatus.PAID
-      : PurchasePaymentStatus.CREDIT;
+    // Locked and re-read inside the transaction so a settlement can never
+    // race a purchase return (or another settlement) into overpaying.
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          const locked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM "Purchase"
+            WHERE id = ${purchaseId} AND "restaurantId" = ${restaurantId}
+            FOR UPDATE`;
+          if (locked.length === 0) {
+            throw new NotFoundException('Purchase not found.');
+          }
+          const purchase = await tx.purchase.findUniqueOrThrow({
+            where: { id: purchaseId },
+            include: {
+              payments: { select: { amount: true } },
+              returns: {
+                where: { status: PurchaseReturnStatus.ACTIVE },
+                select: { status: true, appliedToOutstanding: true },
+              },
+            },
+          });
+          if (purchase.paymentMethod !== PurchasePaymentMethod.CREDIT) {
+            throw new BadRequestException(
+              'Only purchases marked as CREDIT can be settled later.',
+            );
+          }
 
-    let registerAccountId: string | undefined;
-    if (dto.method === 'CASH' && dto.registerId) {
-      const openAccount = await this.prisma.registerAccount.findFirst({
-        where: { registerId: dto.registerId, restaurantId, closedAt: null },
-        select: { id: true },
-      });
-      if (openAccount) {
-        registerAccountId = openAccount.id;
-      }
-    }
+          const outstanding = purchaseOwed(purchase);
+          if (outstanding.lte(0)) {
+            throw new BadRequestException(
+              'This purchase has no outstanding credit balance.',
+            );
+          }
+          if (payAmount.gt(outstanding)) {
+            throw new BadRequestException(
+              `Amount exceeds outstanding balance (${this.decimalToNumber(outstanding)}).`,
+            );
+          }
 
-    await this.prisma.$transaction([
-      this.prisma.purchasePayment.create({
-        data: {
-          purchaseId,
-          method: dto.method,
-          amount: payAmount,
-          note: dto.note?.trim() || null,
-          ...(dto.method === 'CASH' && dto.registerId
-            ? { registerId: dto.registerId, registerAccountId }
-            : {}),
+          // Cash must leave an open register session, or it would never
+          // show up in any register count.
+          let registerAccountId: string | undefined;
+          if (isCash) {
+            const openAccount = await tx.registerAccount.findFirst({
+              where: {
+                registerId: dto.registerId,
+                restaurantId,
+                closedAt: null,
+              },
+              select: { id: true },
+            });
+            if (!openAccount) {
+              throw new BadRequestException(
+                'That register is closed. Open it to pay in cash, or choose another payment method.',
+              );
+            }
+            registerAccountId = openAccount.id;
+          }
+
+          await tx.purchasePayment.create({
+            data: {
+              purchaseId,
+              method: dto.method,
+              amount: payAmount,
+              note: dto.note?.trim() || null,
+              ...(isCash
+                ? { registerId: dto.registerId, registerAccountId }
+                : {}),
+            },
+          });
+          await tx.purchase.update({
+            where: { id: purchaseId },
+            data: {
+              paymentStatus: outstanding.sub(payAmount).lte(0)
+                ? PurchasePaymentStatus.PAID
+                : PurchasePaymentStatus.CREDIT,
+            },
+          });
         },
-      }),
-      this.prisma.purchase.update({
-        where: { id: purchaseId },
-        data: { paymentStatus: nextStatus },
-      }),
-    ]);
+        { maxWait: 10_000, timeout: 30_000 },
+      );
+    } catch (err) {
+      if (err instanceof HttpException) throw err;
+      throw new BadRequestException(
+        `Could not record this settlement. Nothing was saved. ${getPublicErrorMessage(err)}`,
+      );
+    }
 
     const updated = await this.prisma.purchase.findFirstOrThrow({
       where: { id: purchaseId, restaurantId },
@@ -519,17 +657,24 @@ export class PurchasesService {
         restaurantAdmin: { select: { id: true, name: true } },
         items: true,
         payments: { orderBy: { createdAt: 'asc' } },
+        returns: {
+          where: { status: PurchaseReturnStatus.ACTIVE },
+          select: {
+            status: true,
+            appliedToOutstanding: true,
+            totalValue: true,
+            refundAmount: true,
+          },
+        },
       },
     });
 
-    const paidTotal = this.purchasePaidTotal(updated.payments);
-    const remaining = new Prisma.Decimal(updated.subTotal.toString()).sub(
-      paidTotal,
-    );
     return {
       ...updated,
-      paidTotal,
-      outstanding: remaining.lt(0) ? new Prisma.Decimal(0) : remaining,
+      paidTotal: this.purchasePaidTotal(updated.payments),
+      outstanding: purchaseOwed(updated),
+      returnedTotal: purchaseReturnedValue(updated),
+      refundedTotal: purchaseRefundedTotal(updated),
     };
   }
 }
