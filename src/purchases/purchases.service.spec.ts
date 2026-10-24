@@ -36,7 +36,13 @@ describe('PurchasesService - money precision', () => {
   const mockPrismaService = {
     supplier: { findFirst: jest.fn() },
     inventoryItem: { findMany: jest.fn(), update: jest.fn() },
-    purchase: { create: jest.fn(), delete: jest.fn() },
+    purchase: {
+      create: jest.fn(),
+      delete: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      findFirstOrThrow: jest.fn(),
+      update: jest.fn(),
+    },
     purchasePayment: { create: jest.fn() },
     inventoryMovement: { create: jest.fn() },
     registerAccount: { findFirst: jest.fn() },
@@ -45,6 +51,7 @@ describe('PurchasesService - money precision', () => {
       deleteMany: jest.fn(),
     },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   };
 
   // Interactive transactions receive the mock itself as the tx client.
@@ -326,6 +333,80 @@ describe('PurchasesService - money precision', () => {
         ConflictException,
       );
       expect(mockPrismaService.purchase.create).not.toHaveBeenCalled();
+    });
+  });
+  describe('credit settlement', () => {
+    const creditPurchase = {
+      id: 'purchase-1',
+      paymentMethod: PurchasePaymentMethod.CREDIT,
+      subTotal: new Prisma.Decimal(19000),
+      payments: [{ amount: new Prisma.Decimal(11000) }],
+      returns: [],
+    };
+
+    beforeEach(() => {
+      mockPrismaService.$queryRaw.mockResolvedValue([{ id: 'purchase-1' }]);
+      mockPrismaService.purchase.findUniqueOrThrow.mockResolvedValue(
+        creditPurchase,
+      );
+      mockPrismaService.purchase.findFirstOrThrow.mockResolvedValue({
+        ...creditPurchase,
+        payments: [],
+      });
+    });
+
+    it('rejects a cash settlement without a register', async () => {
+      await expect(
+        service.settleCredit(mockActor, 'purchase-1', {
+          amount: 8000,
+          method: 'CASH',
+        }),
+      ).rejects.toThrow(/Select the register/);
+      expect(mockPrismaService.purchasePayment.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a cash settlement into a closed register', async () => {
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.settleCredit(mockActor, 'purchase-1', {
+          amount: 8000,
+          method: 'CASH',
+          registerId: 'reg-1',
+        }),
+      ).rejects.toThrow(/register is closed/);
+      expect(mockPrismaService.purchasePayment.create).not.toHaveBeenCalled();
+    });
+
+    it('links a cash settlement to the open register session', async () => {
+      mockPrismaService.registerAccount.findFirst.mockResolvedValue({
+        id: 'acc-1',
+      });
+
+      await service.settleCredit(mockActor, 'purchase-1', {
+        amount: 8000,
+        method: 'CASH',
+        registerId: 'reg-1',
+      });
+
+      expect(mockPrismaService.purchasePayment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          registerId: 'reg-1',
+          registerAccountId: 'acc-1',
+        }) as unknown,
+      });
+    });
+
+    it('settles by bank transfer without needing a register', async () => {
+      await service.settleCredit(mockActor, 'purchase-1', {
+        amount: 8000,
+        method: 'BANK_TRANSFER',
+      });
+
+      expect(
+        mockPrismaService.registerAccount.findFirst,
+      ).not.toHaveBeenCalled();
+      expect(mockPrismaService.purchasePayment.create).toHaveBeenCalled();
     });
   });
 });

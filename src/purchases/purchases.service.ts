@@ -505,7 +505,10 @@ export class PurchasesService {
           const cashPayments = p.payments.filter(
             (pay) => pay.method === 'CASH',
           );
+          // Only a cash purchase is final once its register session closes;
+          // a credit purchase's earlier cash settlements don't lock it.
           const isPurchaseRegisterClosed =
+            p.paymentMethod === PurchasePaymentMethod.CASH &&
             cashPayments.length > 0 &&
             cashPayments.some(
               (pay) =>
@@ -551,15 +554,11 @@ export class PurchasesService {
       throw new BadRequestException('Amount must be greater than zero.');
     }
 
-    let registerAccountId: string | undefined;
-    if (dto.method === 'CASH' && dto.registerId) {
-      const openAccount = await this.prisma.registerAccount.findFirst({
-        where: { registerId: dto.registerId, restaurantId, closedAt: null },
-        select: { id: true },
-      });
-      if (openAccount) {
-        registerAccountId = openAccount.id;
-      }
+    const isCash = dto.method === 'CASH';
+    if (isCash && !dto.registerId) {
+      throw new BadRequestException(
+        'Select the register the cash is paid from.',
+      );
     }
 
     // Locked and re-read inside the transaction so a settlement can never
@@ -602,13 +601,33 @@ export class PurchasesService {
             );
           }
 
+          // Cash must leave an open register session, or it would never
+          // show up in any register count.
+          let registerAccountId: string | undefined;
+          if (isCash) {
+            const openAccount = await tx.registerAccount.findFirst({
+              where: {
+                registerId: dto.registerId,
+                restaurantId,
+                closedAt: null,
+              },
+              select: { id: true },
+            });
+            if (!openAccount) {
+              throw new BadRequestException(
+                'That register is closed. Open it to pay in cash, or choose another payment method.',
+              );
+            }
+            registerAccountId = openAccount.id;
+          }
+
           await tx.purchasePayment.create({
             data: {
               purchaseId,
               method: dto.method,
               amount: payAmount,
               note: dto.note?.trim() || null,
-              ...(dto.method === 'CASH' && dto.registerId
+              ...(isCash
                 ? { registerId: dto.registerId, registerAccountId }
                 : {}),
             },
