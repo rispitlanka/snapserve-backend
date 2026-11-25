@@ -991,6 +991,9 @@ model OrderPayment {
   createdAt         DateTime         @default(now())
   registerAccountId String?
   registerAccount   RegisterAccount? @relation(fields: [registerAccountId], references: [id])
+  /// True only for a payment written by customer credit settlement.
+  /// Paying or re-saving an older open bill stays false and counts as a sale.
+  creditSettlement   Boolean          @default(false)
 }
 
 model OrderRefund {

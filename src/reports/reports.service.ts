@@ -17,6 +17,7 @@ import {
   PurchaseSettlementMethod,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
+import { isCreditSettlementPayment } from '../orders/credit-settlement-payment';
 import { PrismaService } from '../prisma/prisma.service';
 import { CustomerSalesReportQueryDto } from './dto/customer-sales-report-query.dto';
 import { InventoryUsageReportQueryDto } from './dto/inventory-usage-report-query.dto';
@@ -864,7 +865,7 @@ export class ReportsService {
           select: {
             method: true,
             amount: true,
-            order: { select: { invoiceDate: true } },
+            creditSettlement: true,
           },
         },
         refunds: {
@@ -970,7 +971,7 @@ export class ReportsService {
           bankTransfer = bankTransfer.add(amount);
         }
 
-        if (payment.order && payment.order.invoiceDate < account.openedAt) {
+        if (isCreditSettlementPayment(payment)) {
           creditSettlement = creditSettlement.add(amount);
           if (payment.method === OrderPayMethod.CASH) {
             creditSettlementCash = creditSettlementCash.add(amount);

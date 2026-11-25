@@ -820,6 +820,7 @@ export class OrdersService {
                       method: p.method,
                       amount: new Prisma.Decimal(p.amount.toString()),
                       registerAccountId: openAccount?.id ?? null,
+                      creditSettlement: false,
                     })),
                   }
                 : undefined,
@@ -1407,6 +1408,10 @@ export class OrdersService {
                     method: p.method,
                     amount: new Prisma.Decimal(p.amount.toString()),
                     registerAccountId: openAccount.id,
+                    // A POS save is a sale tender, even when the bill is older
+                    // than this counter session. Credit settlement sets its
+                    // own flag and is not rewritten here.
+                    creditSettlement: false,
                   })),
                 }
               : undefined,
@@ -2062,6 +2067,7 @@ export class OrdersService {
           method: dto.method,
           amount: payAmount,
           registerAccountId: activeRegisterAccountId,
+          creditSettlement: true,
         },
       }),
       this.prisma.order.update({
@@ -2200,6 +2206,7 @@ export class OrdersService {
             method: dto.method,
             amount: payAmount,
             registerAccountId: activeRegisterAccountId,
+            creditSettlement: true,
           },
         }),
       );
