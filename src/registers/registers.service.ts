@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { EmailService } from '../common/email/email.service';
+import { isCreditSettlementPayment } from '../orders/credit-settlement-payment';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRegisterDto } from './dto/create-register.dto';
@@ -493,7 +494,7 @@ export class RegistersService {
         select: {
           method: true,
           amount: true,
-          order: { select: { invoiceDate: true } },
+          creditSettlement: true,
         },
       }),
       this.prisma.orderRefund.findMany({
@@ -579,7 +580,7 @@ export class RegistersService {
         bankTransfer = bankTransfer.add(amount);
       }
 
-      if (payment.order && payment.order.invoiceDate < account.openedAt) {
+      if (isCreditSettlementPayment(payment)) {
         creditSettlement = creditSettlement.add(amount);
         if (payment.method === OrderPayMethod.CASH) {
           creditSettlementCash = creditSettlementCash.add(amount);

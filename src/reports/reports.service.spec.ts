@@ -82,23 +82,29 @@ describe('ReportsService - getClosedRegistersReport', () => {
           },
         ],
         payments: [
-          // Cash payment for normal sale
+          // Cash payment for a normal sale
           {
             method: OrderPayMethod.CASH,
             amount: new Prisma.Decimal('150.00'),
-            order: { invoiceDate: new Date('2026-06-05T10:00:00.000Z') },
+            creditSettlement: false,
           },
           // Card payment (should not affect totalCashSales)
           {
             method: OrderPayMethod.CARD,
             amount: new Prisma.Decimal('75.00'),
-            order: { invoiceDate: new Date('2026-06-05T11:00:00.000Z') },
+            creditSettlement: false,
           },
-          // Credit settlement cash (invoice date prior to openedAt)
+          // Cash taken later on an older open bill. This is still a cash sale.
+          {
+            method: OrderPayMethod.CASH,
+            amount: new Prisma.Decimal('25.00'),
+            creditSettlement: false,
+          },
+          // Cash recorded by customer credit settlement.
           {
             method: OrderPayMethod.CASH,
             amount: new Prisma.Decimal('50.00'),
-            order: { invoiceDate: new Date('2026-06-04T12:00:00.000Z') },
+            creditSettlement: true,
           },
         ],
         refunds: [
@@ -135,8 +141,8 @@ describe('ReportsService - getClosedRegistersReport', () => {
 
     // Verify calculations:
     // Credit Sales: totalAmount(100) - returnedAmount(0) - paid(20) = 80
-    // Total Cash Sales: cashPayments(150 + 50) - cashRefunds(10) - creditSettlementCash(50) = 140
-    // Credit Settlement Cash: 50
+    // Total Cash Sales: cashPayments(150 + 25 + 50) - cashRefunds(10) - creditSettlementCash(50) = 165
+    // Credit Settlement Cash: 50. The older unpaid bill (25) stays in cash sales.
     // Cash In: 30
     // Total Cash Purchases: 40
     // Total Cash Expenses: 25
@@ -152,7 +158,7 @@ describe('ReportsService - getClosedRegistersReport', () => {
       openedByName: 'Cashier John',
       closedByName: 'Cashier John',
       openingBalance: 100,
-      totalCashSales: 140,
+      totalCashSales: 165,
       creditSettlementCash: 50,
       cashIn: 30,
       totalCashPurchases: 40,
