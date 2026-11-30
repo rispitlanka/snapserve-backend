@@ -27,15 +27,23 @@ export class PublicOrdersController {
     summary: 'Get public bill details by invoice ID and restaurant ID',
   })
   @ApiQuery({ name: 'restaurantId', required: true, type: String })
+  @ApiQuery({
+    name: 't',
+    required: true,
+    type: String,
+    description:
+      'Share token from GET /orders/:id/public-bill-link. Without a valid token the bill is not returned.',
+  })
   @Get(':invoiceId/bill')
   getPublicBill(
     @Param('invoiceId') invoiceId: string,
     @Query('restaurantId') restaurantId: string,
+    @Query('t') token: string,
   ) {
     if (!restaurantId) {
       throw new NotFoundException('Restaurant ID is required');
     }
-    return this.ordersService.getPublicBill(invoiceId, restaurantId);
+    return this.ordersService.getPublicBill(invoiceId, restaurantId, token);
   }
 
   @ApiOperation({
