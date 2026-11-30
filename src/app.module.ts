@@ -21,6 +21,7 @@ import { PurchasesModule } from './purchases/purchases.module';
 import { ReportsModule } from './reports/reports.module';
 import { RestaurantsModule } from './restaurants/restaurants.module';
 import { RegistersModule } from './registers/registers.module';
+import { PayrollModule } from './payroll/payroll.module';
 import { PettyCashModule } from './petty-cash/petty-cash.module';
 import { KeepAliveService } from './keep-alive.service';
 import { SuppliersModule } from './suppliers/suppliers.module';
@@ -52,6 +53,7 @@ import { UsersModule } from './users/users.module';
     EmployeesModule,
     AttendanceModule,
     AdvancesModule,
+    PayrollModule,
     ReportsModule,
   ],
   controllers: [AppController],
