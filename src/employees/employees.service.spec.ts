@@ -15,6 +15,10 @@ import { toDateOnly, todayDateOnly } from './date-only';
 import { EmployeesController } from './employees.controller';
 import { EmployeesService, formatEmployeeCode } from './employees.service';
 
+/** First argument of a mock's first call, typed (keeps lint's no-unsafe-* rules happy). */
+const firstCallArg = <T>(fn: jest.Mock): T =>
+  (fn.mock.calls as unknown[][])[0][0] as T;
+
 const admin: AuthUser = {
   sub: 'admin-1',
   role: Role.RESTAURANT_ADMIN,
@@ -78,10 +82,12 @@ describe('EmployeesService', () => {
   describe('create', () => {
     it('takes the next code from the per-restaurant counter and stores dates as DATE', async () => {
       tx.payrollSettings.upsert.mockResolvedValue({ employeeSequence: 8 });
-      tx.employee.create.mockImplementation(({ data }) => ({
-        id: 'emp-new',
-        ...data,
-      }));
+      tx.employee.create.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) => ({
+          id: 'emp-new',
+          ...data,
+        }),
+      );
 
       const result = await service.create(admin, {
         fullName: 'Nimal Silva',
@@ -97,7 +103,15 @@ describe('EmployeesService', () => {
           update: { employeeSequence: { increment: 1 } },
         }),
       );
-      const { data } = tx.employee.create.mock.calls[0][0];
+      const { data } = firstCallArg<{
+        data: {
+          employeeCode: string;
+          restaurantId: string;
+          createdByUserId: string;
+          joinDate: Date;
+          basicRate: Prisma.Decimal;
+        };
+      }>(tx.employee.create);
       expect(data.employeeCode).toBe('EMP-0008');
       expect(data.restaurantId).toBe('rest-1');
       expect(data.createdByUserId).toBe('admin-1');
@@ -108,7 +122,9 @@ describe('EmployeesService', () => {
 
     it('warns (without blocking) when a monthly basic is below minimum wage', async () => {
       tx.payrollSettings.upsert.mockResolvedValue({ employeeSequence: 1 });
-      tx.employee.create.mockImplementation(({ data }) => ({ ...data }));
+      tx.employee.create.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) => ({ ...data }),
+      );
 
       const result = await service.create(admin, {
         fullName: 'A',
@@ -162,9 +178,11 @@ describe('EmployeesService', () => {
         },
       ]);
       const rows = await service.list(admin, { q: 'kamal' });
-      expect(prisma.employee.findMany.mock.calls[0][0].where.restaurantId).toBe(
-        'rest-1',
-      );
+      expect(
+        firstCallArg<{ where: { restaurantId: string } }>(
+          prisma.employee.findMany,
+        ).where.restaurantId,
+      ).toBe('rest-1');
       expect(rows[0].advanceBalance.toFixed(2)).toBe('7500.00');
     });
   });
@@ -172,10 +190,12 @@ describe('EmployeesService', () => {
   describe('resign', () => {
     it('sets status and leave date and returns the outstanding advance', async () => {
       prisma.employee.findFirst.mockResolvedValue(baseEmployee);
-      prisma.employee.update.mockImplementation(({ data }) => ({
-        ...baseEmployee,
-        ...data,
-      }));
+      prisma.employee.update.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) => ({
+          ...baseEmployee,
+          ...data,
+        }),
+      );
       prisma.employeeAdvance.groupBy.mockResolvedValue([
         {
           employeeId: 'emp-1',

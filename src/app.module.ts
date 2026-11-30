@@ -4,6 +4,7 @@ import { EmailModule } from './common/email/email.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AdminModule } from './admin/admin.module';
+import { AttendanceModule } from './attendance/attendance.module';
 import { AssetManagementModule } from './asset-management/asset-management.module';
 import { AuthModule } from './auth/auth.module';
 import { CashierNotesModule } from './cashier-notes/cashier-notes.module';
@@ -48,6 +49,7 @@ import { UsersModule } from './users/users.module';
     AssetManagementModule,
     DashboardModule,
     EmployeesModule,
+    AttendanceModule,
     ReportsModule,
   ],
   controllers: [AppController],
