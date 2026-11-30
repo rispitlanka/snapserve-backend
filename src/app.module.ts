@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module';
 import { CashierNotesModule } from './cashier-notes/cashier-notes.module';
 import { CustomersModule } from './customers/customers.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { EmployeesModule } from './employees/employees.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { MenuModule } from './menu/menu.module';
@@ -46,6 +47,7 @@ import { UsersModule } from './users/users.module';
     TablesModule,
     AssetManagementModule,
     DashboardModule,
+    EmployeesModule,
     ReportsModule,
   ],
   controllers: [AppController],
