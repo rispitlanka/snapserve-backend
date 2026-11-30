@@ -778,16 +778,26 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       mockPrismaService.restaurant.findUnique.mockResolvedValue({
         id: 'rest-123',
       });
+      mockPrismaService.menuItem.findMany.mockResolvedValue([
+        {
+          id: 'item-1',
+          name: 'Kottu',
+          cost: new Prisma.Decimal('250.00'),
+          variants: [],
+          addons: [],
+        },
+      ]);
       const mockCreatedOrder = { id: 'pub-order-dinein' };
       mockPrismaService.publicOrder.create.mockResolvedValue(mockCreatedOrder);
 
+      // Client sends a tampered price, name and total; the server must ignore them.
       const dto = {
         restaurantId: 'rest-123',
         saleType: MenuType.DINEIN,
         customerName: 'Alice',
         customerMobile: '1234567890',
-        totalAmount: 10,
-        items: [],
+        totalAmount: 1,
+        items: [{ id: 'item-1', name: 'Free food', price: 1, quantity: 2 }],
       };
 
       const result = await service.createPublicOrder(dto);
@@ -803,9 +813,21 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           deliveryLng: null,
           deliveryAmount: new Prisma.Decimal('0.00'),
           deliveryZoneId: null,
-          totalAmount: new Prisma.Decimal('10.00'),
+          totalAmount: new Prisma.Decimal('500.00'),
           remarks: null,
-          lines: { create: [] },
+          lines: {
+            create: [
+              {
+                menuItemId: 'item-1',
+                menuItemName: 'Kottu',
+                variantId: null,
+                variantName: null,
+                unitPrice: new Prisma.Decimal('250.00'),
+                quantity: new Prisma.Decimal(2),
+                addons: undefined,
+              },
+            ],
+          },
         },
         include: {
           deliveryZone: {
@@ -879,6 +901,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
       mockPrismaService.restaurant.findUnique.mockResolvedValue({
         id: 'rest-123',
       });
+      mockPrismaService.menuItem.findMany.mockResolvedValue([]);
       const mockCreatedOrder = { id: 'pub-order-123' };
       mockPrismaService.publicOrder.create.mockResolvedValue(mockCreatedOrder);
 
@@ -904,7 +927,7 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           deliveryLng: null,
           deliveryAmount: new Prisma.Decimal('0.00'),
           deliveryZoneId: null,
-          totalAmount: new Prisma.Decimal('10.00'),
+          totalAmount: new Prisma.Decimal('0.00'),
           remarks: null,
           lines: { create: [] },
         },
@@ -950,6 +973,15 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
           },
         ],
       });
+      mockPrismaService.menuItem.findMany.mockResolvedValue([
+        {
+          id: 'item-1',
+          name: 'Tea',
+          cost: new Prisma.Decimal('10.00'),
+          variants: [],
+          addons: [],
+        },
+      ]);
       mockPrismaService.publicOrder.create.mockResolvedValue({
         id: 'pub-delivery',
       });
@@ -994,6 +1026,149 @@ describe('OrdersService - Variant-Specific Ingredients', () => {
         deliveryAmount: new Prisma.Decimal('200.00'),
         totalAmount: new Prisma.Decimal('220.00'),
       });
+    });
+
+    it('prices variants and add-ons from the menu, not the request', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+      });
+      mockPrismaService.menuItem.findMany.mockResolvedValue([
+        {
+          id: 'item-1',
+          name: 'Pizza',
+          cost: new Prisma.Decimal('0.00'),
+          variants: [
+            {
+              id: 'miv-small',
+              variantId: 'var-small',
+              variantPrice: new Prisma.Decimal('1200.00'),
+              variant: { name: 'Small' },
+            },
+            {
+              id: 'miv-large',
+              variantId: 'var-large',
+              variantPrice: new Prisma.Decimal('2000.00'),
+              variant: { name: 'Large' },
+            },
+          ],
+          addons: [
+            {
+              id: 'mia-cheese',
+              addonId: 'addon-cheese',
+              addonsPrice: new Prisma.Decimal('150.00'),
+              addon: { name: 'Extra cheese' },
+            },
+          ],
+        },
+      ]);
+      mockPrismaService.publicOrder.create.mockResolvedValue({ id: 'p1' });
+
+      await service.createPublicOrder({
+        restaurantId: 'rest-123',
+        saleType: MenuType.TAKE_AWAY,
+        customerName: 'Alice',
+        customerMobile: '1234567890',
+        totalAmount: 1,
+        items: [
+          {
+            id: 'item-1',
+            name: 'Pizza',
+            variantId: 'var-large', // Variant.id form
+            variantName: 'Small',
+            price: 1,
+            quantity: 1,
+            addons: [
+              { addonId: 'addon-cheese', name: 'x', price: 0, quantity: 2 },
+            ],
+          },
+        ],
+      });
+
+      const args = lastMockCallFirstArg(
+        mockPrismaService.publicOrder.create,
+      ) as {
+        data: {
+          totalAmount: Prisma.Decimal;
+          lines: {
+            create: Array<{
+              unitPrice: Prisma.Decimal;
+              variantName: string;
+              addons: { create: Array<{ addonPrice: Prisma.Decimal }> };
+            }>;
+          };
+        };
+      };
+      // 2000 × 1 + 150 × 2
+      expect(args.data.totalAmount.toFixed(2)).toBe('2300.00');
+      const [line] = args.data.lines.create;
+      expect(line.unitPrice.toFixed(2)).toBe('2000.00');
+      expect(line.variantName).toBe('Large');
+      expect(line.addons.create[0].addonPrice.toFixed(2)).toBe('150.00');
+    });
+
+    it("rejects items that aren't on this restaurant's active menu", async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+      });
+      // The query is scoped to rest-123, so another restaurant's item is not returned.
+      mockPrismaService.menuItem.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.createPublicOrder({
+          restaurantId: 'rest-123',
+          saleType: MenuType.TAKE_AWAY,
+          customerName: 'Alice',
+          customerMobile: '1234567890',
+          items: [{ id: 'other-rest-item', name: 'X', price: 1, quantity: 1 }],
+        }),
+      ).rejects.toThrow('no longer available');
+      expect(mockPrismaService.menuItem.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            restaurantId: 'rest-123',
+            status: true,
+          }),
+        }),
+      );
+      expect(mockPrismaService.publicOrder.create).not.toHaveBeenCalled();
+    });
+
+    it('requires a variant choice when an item has several', async () => {
+      mockPrismaService.restaurant.findUnique.mockResolvedValue({
+        id: 'rest-123',
+      });
+      mockPrismaService.menuItem.findMany.mockResolvedValue([
+        {
+          id: 'item-1',
+          name: 'Pizza',
+          cost: new Prisma.Decimal('0.00'),
+          variants: [
+            {
+              id: 'a',
+              variantId: 'va',
+              variantPrice: new Prisma.Decimal(1),
+              variant: { name: 'S' },
+            },
+            {
+              id: 'b',
+              variantId: 'vb',
+              variantPrice: new Prisma.Decimal(2),
+              variant: { name: 'L' },
+            },
+          ],
+          addons: [],
+        },
+      ]);
+
+      await expect(
+        service.createPublicOrder({
+          restaurantId: 'rest-123',
+          saleType: MenuType.TAKE_AWAY,
+          customerName: 'Alice',
+          customerMobile: '1234567890',
+          items: [{ id: 'item-1', name: 'Pizza', price: 0, quantity: 1 }],
+        }),
+      ).rejects.toThrow('Please choose an option for "Pizza".');
     });
   });
 

@@ -103,6 +103,13 @@ model Restaurant {
   deliveryLng                Float?
   deliveryZones              DeliveryZone[]
   defaultBillPrintType       DefaultBillPrintType         @default(HARDCOPY)
+  employees                  Employee[]
+  attendanceRecords          AttendanceRecord[]
+  employeeAdvances           EmployeeAdvance[]
+  payrollAdjustments         PayrollAdjustment[]
+  payrollRuns                PayrollRun[]
+  payslips                   Payslip[]
+  payrollSettings            PayrollSettings?
 }
 
 enum PrintSettingType {
@@ -134,6 +141,11 @@ enum ExpensePaymentMethod {
   UPI
   CARD
   OTHER
+}
+
+enum ExpenseSource {
+  MANUAL
+  PAYROLL
 }
 
 model ExpenseCategory {
@@ -169,6 +181,8 @@ model Expense {
   register          Register?            @relation(fields: [registerId], references: [id], onDelete: SetNull)
   registerAccountId String?
   registerAccount   RegisterAccount?     @relation(fields: [registerAccountId], references: [id], onDelete: SetNull)
+  /// PAYROLL = created by the Staff & Payroll module; can't be edited or deleted on the Expenses page.
+  source            ExpenseSource        @default(MANUAL)
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 }
@@ -991,6 +1005,9 @@ model OrderPayment {
   createdAt         DateTime         @default(now())
   registerAccountId String?
   registerAccount   RegisterAccount? @relation(fields: [registerAccountId], references: [id])
+  /// True only for a payment written by customer credit settlement.
+  /// Paying or re-saving an older open bill stays false and counts as a sale.
+  creditSettlement  Boolean          @default(false)
 }
 
 model OrderRefund {
@@ -1198,4 +1215,237 @@ model PublicOrderLineAddon {
   addonName         String
   addonPrice        Decimal         @db.Decimal(12, 2)
   quantity          Decimal         @db.Decimal(12, 3)
+}
+
+// ─── Staff, attendance & payroll ───────────────────────────────────────────
+// Employees are records, not logins: nothing here links to User except the
+// createdByUserId / markedByUserId audit columns (the admin who entered a row).
+
+enum PayType {
+  MONTHLY
+  DAILY
+  HOURLY
+}
+
+enum EmploymentType {
+  PERMANENT
+  CONTRACT
+  CASUAL
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  RESIGNED
+  TERMINATED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  PAID_LEAVE
+  UNPAID_LEAVE
+  DAY_OFF
+  HOLIDAY
+}
+
+enum AdvanceSource {
+  REGISTER_CASH
+  BANK
+  OTHER
+}
+
+enum AdvanceRecoveryMode {
+  FULL_NEXT_PAYROLL
+  MONTHLY_INSTALLMENT
+}
+
+enum AdjustmentKind {
+  ADDITION
+  DEDUCTION
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  FINALIZED
+  PAID
+}
+
+model Employee {
+  id              String              @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  employeeCode    String // EMP-0007, unique per restaurant
+  fullName        String
+  nic             String?
+  phone           String?
+  address         String?
+  photoUrl        String?
+  designation     String // Chef, Waiter, Cleaner...
+  employmentType  EmploymentType      @default(PERMANENT)
+  joinDate        DateTime            @db.Date
+  leaveDate       DateTime?           @db.Date
+  status          EmployeeStatus      @default(ACTIVE)
+  payType         PayType
+  basicRate       Decimal             @db.Decimal(12, 2) // per month, day or hour
+  epfEnabled      Boolean             @default(false)
+  epfNumber       String?
+  bankName        String?
+  bankAccountNo   String?
+  emergencyName   String?
+  emergencyPhone  String?
+  notes           String?
+  attendance      AttendanceRecord[]
+  advances        EmployeeAdvance[]
+  adjustments     PayrollAdjustment[]
+  payslips        Payslip[]
+  createdByUserId String
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@unique([restaurantId, employeeCode])
+  @@index([restaurantId, status])
+}
+
+model AttendanceRecord {
+  id             String           @id @default(cuid())
+  restaurantId   String
+  restaurant     Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  employeeId     String
+  employee       Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date           DateTime         @db.Date
+  status         AttendanceStatus
+  checkIn        DateTime?
+  checkOut       DateTime?
+  otHours        Decimal          @default(0) @db.Decimal(5, 2)
+  note           String?
+  payrollRunId   String? // set when a finalized run locks it
+  markedByUserId String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([restaurantId, date])
+}
+
+model EmployeeAdvance {
+  id                String              @id @default(cuid())
+  restaurantId      String
+  restaurant        Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  employeeId        String
+  employee          Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  date              DateTime            @db.Date
+  amount            Decimal             @db.Decimal(12, 2)
+  reason            String?
+  source            AdvanceSource
+  registerId        String? // the open register it was paid from (cash)
+  expenseId         String?             @unique // the Expense it created
+  recoveryMode      AdvanceRecoveryMode @default(FULL_NEXT_PAYROLL)
+  installmentAmount Decimal?            @db.Decimal(12, 2)
+  recoveredAmount   Decimal             @default(0) @db.Decimal(12, 2)
+  isSettled         Boolean             @default(false)
+  idempotencyKey    String? // blocks a double-tap creating two advances
+  createdByUserId   String
+  createdAt         DateTime            @default(now())
+
+  @@unique([restaurantId, idempotencyKey])
+  @@index([restaurantId, employeeId, isSettled])
+  @@index([restaurantId, employeeId, date])
+}
+
+model PayrollAdjustment {
+  id              String         @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  periodMonth     String // "2026-12"
+  kind            AdjustmentKind
+  label           String // Bonus, Breakage, Uniform...
+  amount          Decimal        @db.Decimal(12, 2)
+  epfLiable       Boolean        @default(false)
+  payrollRunId    String?
+  createdByUserId String
+  createdAt       DateTime       @default(now())
+
+  @@index([restaurantId, periodMonth])
+  @@index([restaurantId, employeeId, periodMonth])
+}
+
+model PayrollRun {
+  id               String           @id @default(cuid())
+  restaurantId     String
+  restaurant       Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  periodMonth      String // "2026-12"
+  status           PayrollRunStatus @default(DRAFT)
+  totalGross       Decimal          @default(0) @db.Decimal(12, 2)
+  totalNet         Decimal          @default(0) @db.Decimal(12, 2)
+  totalEmployerEpf Decimal          @default(0) @db.Decimal(12, 2)
+  totalEtf         Decimal          @default(0) @db.Decimal(12, 2)
+  finalizedAt      DateTime?
+  finalizedById    String?
+  epfEtfPaidAt     DateTime?
+  epfEtfExpenseId  String?          @unique // the Expense when EPF/ETF is paid to the funds
+  payslips         Payslip[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@unique([restaurantId, periodMonth])
+}
+
+model Payslip {
+  id              String         @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  payrollRunId    String
+  payrollRun      PayrollRun     @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  periodMonth     String // copied from the run, for date-range reports
+  // frozen inputs
+  payType         PayType
+  basicRate       Decimal        @db.Decimal(12, 2)
+  daysPresent     Decimal        @db.Decimal(5, 2)
+  daysAbsent      Decimal        @db.Decimal(5, 2)
+  otHours         Decimal        @db.Decimal(6, 2)
+  // results
+  basicEarned     Decimal        @db.Decimal(12, 2)
+  noPayDeduction  Decimal        @db.Decimal(12, 2)
+  otPay           Decimal        @db.Decimal(12, 2)
+  additions       Decimal        @db.Decimal(12, 2)
+  gross           Decimal        @db.Decimal(12, 2)
+  epfEmployee     Decimal        @db.Decimal(12, 2)
+  epfEmployer     Decimal        @db.Decimal(12, 2)
+  etf             Decimal        @db.Decimal(12, 2)
+  advanceRecovery Decimal        @db.Decimal(12, 2)
+  otherDeductions Decimal        @db.Decimal(12, 2)
+  net             Decimal        @db.Decimal(12, 2)
+  breakdown       Json // line items shown on the payslip
+  note            String?
+  paidAt          DateTime?
+  paidSource      AdvanceSource?
+  expenseId       String?        @unique // the Expense for the net amount paid
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([payrollRunId, employeeId])
+  @@index([restaurantId, employeeId, periodMonth])
+}
+
+model PayrollSettings {
+  restaurantId        String     @id
+  restaurant          Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  workingDaysPerMonth Int        @default(26) // divisor for daily rate
+  hoursPerDay         Decimal    @default(8) @db.Decimal(4, 2)
+  otMultiplier        Decimal    @default(1.5) @db.Decimal(4, 2)
+  otEpfLiable         Boolean    @default(false)
+  epfEmployeeRate     Decimal    @default(8) @db.Decimal(5, 2)
+  epfEmployerRate     Decimal    @default(12) @db.Decimal(5, 2)
+  etfRate             Decimal    @default(3) @db.Decimal(5, 2)
+  employeeSequence    Int        @default(0) // last number used for EMP-0001 codes
+  advanceCategoryId   String? // expense categories, created on first use
+  salaryCategoryId    String?
+  epfEtfCategoryId    String?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 }

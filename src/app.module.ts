@@ -4,11 +4,13 @@ import { EmailModule } from './common/email/email.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AdminModule } from './admin/admin.module';
+import { AttendanceModule } from './attendance/attendance.module';
 import { AssetManagementModule } from './asset-management/asset-management.module';
 import { AuthModule } from './auth/auth.module';
 import { CashierNotesModule } from './cashier-notes/cashier-notes.module';
 import { CustomersModule } from './customers/customers.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { EmployeesModule } from './employees/employees.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { MenuModule } from './menu/menu.module';
@@ -46,6 +48,8 @@ import { UsersModule } from './users/users.module';
     TablesModule,
     AssetManagementModule,
     DashboardModule,
+    EmployeesModule,
+    AttendanceModule,
     ReportsModule,
   ],
   controllers: [AppController],
