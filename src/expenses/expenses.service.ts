@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { ExpenseSource, Prisma } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto';
@@ -279,11 +279,90 @@ export class ExpensesService {
   async list(actor: AuthUser) {
     const restaurantId = this.requireRestaurant(actor);
     await this.ensureDefaultCategories(restaurantId);
-    return this.prisma.expense.findMany({
+    const expenses = await this.prisma.expense.findMany({
       where: { restaurantId },
       include: expenseInclude,
       orderBy: { expenseDate: 'desc' },
     });
+    const refs = await this.payrollRefs(
+      restaurantId,
+      expenses
+        .filter((e) => e.source === ExpenseSource.PAYROLL)
+        .map((e) => e.id),
+    );
+    return expenses.map((e) => ({ ...e, payrollRef: refs.get(e.id) ?? null }));
+  }
+
+  /**
+   * Where each payroll expense came from, so the Expenses page can link to
+   * the advance or payslip instead of offering edit/delete.
+   */
+  private async payrollRefs(restaurantId: string, expenseIds: string[]) {
+    type Ref = {
+      kind: 'ADVANCE' | 'SALARY' | 'EPF_ETF';
+      employeeId?: string;
+      employeeName?: string;
+      payrollRunId?: string;
+      periodMonth?: string;
+    };
+    const refs = new Map<string, Ref>();
+    if (!expenseIds.length) return refs;
+
+    const [advances, payslips, runs] = await Promise.all([
+      this.prisma.employeeAdvance.findMany({
+        where: { restaurantId, expenseId: { in: expenseIds } },
+        select: {
+          expenseId: true,
+          employee: { select: { id: true, fullName: true } },
+        },
+      }),
+      this.prisma.payslip.findMany({
+        where: { restaurantId, expenseId: { in: expenseIds } },
+        select: {
+          expenseId: true,
+          payrollRunId: true,
+          periodMonth: true,
+          employee: { select: { id: true, fullName: true } },
+        },
+      }),
+      this.prisma.payrollRun.findMany({
+        where: { restaurantId, epfEtfExpenseId: { in: expenseIds } },
+        select: { id: true, epfEtfExpenseId: true, periodMonth: true },
+      }),
+    ]);
+    for (const a of advances) {
+      refs.set(a.expenseId!, {
+        kind: 'ADVANCE',
+        employeeId: a.employee.id,
+        employeeName: a.employee.fullName,
+      });
+    }
+    for (const p of payslips) {
+      refs.set(p.expenseId!, {
+        kind: 'SALARY',
+        employeeId: p.employee.id,
+        employeeName: p.employee.fullName,
+        payrollRunId: p.payrollRunId,
+        periodMonth: p.periodMonth,
+      });
+    }
+    for (const r of runs) {
+      refs.set(r.epfEtfExpenseId!, {
+        kind: 'EPF_ETF',
+        payrollRunId: r.id,
+        periodMonth: r.periodMonth,
+      });
+    }
+    return refs;
+  }
+
+  /** Payroll expenses mirror an advance or payslip; change those instead. */
+  private assertNotPayroll(expense: { source: ExpenseSource }) {
+    if (expense.source === ExpenseSource.PAYROLL) {
+      throw new BadRequestException(
+        'This expense was created by Staff & Payroll and can’t be changed here. Void the advance (or correct the payroll) instead.',
+      );
+    }
   }
 
   async update(actor: AuthUser, id: string, dto: UpdateExpenseDto) {
@@ -295,11 +374,13 @@ export class ExpensesService {
         paymentMethod: true,
         registerId: true,
         categoryId: true,
+        source: true,
       },
     });
     if (!existing) {
       throw new NotFoundException('Expense not found.');
     }
+    this.assertNotPayroll(existing);
 
     const categoryId = await this.resolveCategoryId(restaurantId, dto, {
       required: false,
@@ -357,11 +438,12 @@ export class ExpensesService {
     const restaurantId = this.requireRestaurant(actor);
     const existing = await this.prisma.expense.findFirst({
       where: { id, restaurantId },
-      select: { id: true },
+      select: { id: true, source: true },
     });
     if (!existing) {
       throw new NotFoundException('Expense not found.');
     }
+    this.assertNotPayroll(existing);
     await this.prisma.expense.delete({ where: { id } });
     return { success: true };
   }
