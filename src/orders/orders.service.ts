@@ -37,6 +37,10 @@ import { CreatePublicOrderDto } from './dto/create-public-order.dto';
 import { CreateWaiterOrderDto } from './dto/create-waiter-order.dto';
 import { CreateClearedOrderDto } from './dto/create-cleared-order.dto';
 import { findInnermostZone } from '../restaurants/delivery-zone.util';
+import {
+  signPublicBillToken,
+  verifyPublicBillToken,
+} from './public-bill-token';
 
 const orderInclude = {
   lines: { include: { addons: true } },
@@ -329,8 +333,38 @@ export class OrdersService {
     );
   }
 
-  async getPublicBill(invoiceId: string, restaurantId: string) {
-    if (!invoiceId || !restaurantId) {
+  /**
+   * Share link data for a bill: the invoice id, restaurant id and signed token
+   * the public bill page needs. Accepts either the order's database id or its
+   * invoice id, scoped to the caller's restaurant.
+   */
+  async getPublicBillLink(actor: AuthUser, idOrInvoiceId: string) {
+    const restaurantId = this.requireRestaurant(actor);
+    const order = await this.prisma.order.findFirst({
+      where: {
+        restaurantId,
+        OR: [{ id: idOrInvoiceId }, { invoiceId: idOrInvoiceId }],
+      },
+      select: { invoiceId: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+    return {
+      invoiceId: order.invoiceId,
+      restaurantId,
+      token: signPublicBillToken(restaurantId, order.invoiceId),
+    };
+  }
+
+  async getPublicBill(invoiceId: string, restaurantId: string, token?: string) {
+    // Same 404 for a missing token, a wrong token and a missing invoice, so the
+    // endpoint can't be used to probe which invoice numbers exist.
+    if (
+      !invoiceId ||
+      !restaurantId ||
+      !verifyPublicBillToken(restaurantId, invoiceId, token)
+    ) {
       throw new NotFoundException('Invoice not found');
     }
 
@@ -2927,14 +2961,118 @@ export class OrdersService {
     });
   }
 
-  private publicOrderItemsTotal(dto: CreatePublicOrderDto): number {
-    return dto.items.reduce((sum, item) => {
-      const addonsTotal = (item.addons ?? []).reduce(
-        (addonSum, addon) => addonSum + addon.price * addon.quantity,
-        0,
-      );
-      return sum + item.price * item.quantity + addonsTotal;
-    }, 0);
+  /**
+   * Prices a public (unauthenticated) order from the restaurant's own menu.
+   * Names and prices sent by the customer's browser are ignored, so an edited
+   * request can't lower a price or order another restaurant's items.
+   * The total keeps the existing formula: unit × qty + Σ(addon × addon qty).
+   */
+  private async pricePublicOrderItems(
+    restaurantId: string,
+    items: CreatePublicOrderDto['items'],
+  ) {
+    const menuItemIds = [...new Set(items.map((item) => item.id))];
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: {
+        id: { in: menuItemIds },
+        restaurantId,
+        status: true,
+        category: { status: true },
+      },
+      select: {
+        id: true,
+        name: true,
+        cost: true,
+        variants: {
+          select: {
+            id: true,
+            variantId: true,
+            variantPrice: true,
+            variant: { select: { name: true } },
+          },
+        },
+        addons: {
+          select: {
+            id: true,
+            addonId: true,
+            addonsPrice: true,
+            addon: { select: { name: true } },
+          },
+        },
+      },
+    });
+    const byId = new Map(menuItems.map((m) => [m.id, m]));
+
+    let itemsTotal = new Prisma.Decimal(0);
+    const lines = items.map((item) => {
+      const menuItem = byId.get(item.id);
+      if (!menuItem) {
+        throw new BadRequestException(
+          'One or more items are no longer available. Please refresh the menu.',
+        );
+      }
+
+      // The ordering site may send MenuItemVariant.id or Variant.id; accept both.
+      let unitPrice = menuItem.cost;
+      let variantId: string | null = null;
+      let variantName: string | null = null;
+      if (item.variantId) {
+        const variant = menuItem.variants.find(
+          (v) => v.id === item.variantId || v.variantId === item.variantId,
+        );
+        if (!variant) {
+          throw new BadRequestException(
+            `The selected option for "${menuItem.name}" is no longer available.`,
+          );
+        }
+        unitPrice = variant.variantPrice;
+        variantId = item.variantId;
+        variantName = variant.variant.name;
+      } else if (menuItem.variants.length === 1) {
+        const [only] = menuItem.variants;
+        unitPrice = only.variantPrice;
+        variantId = only.id;
+        variantName = only.variant.name;
+      } else if (menuItem.variants.length > 1) {
+        throw new BadRequestException(
+          `Please choose an option for "${menuItem.name}".`,
+        );
+      }
+
+      const quantity = new Prisma.Decimal(item.quantity);
+      itemsTotal = itemsTotal.add(unitPrice.mul(quantity));
+
+      const addons = (item.addons ?? []).map((addon) => {
+        const match = menuItem.addons.find(
+          (a) => a.id === addon.addonId || a.addonId === addon.addonId,
+        );
+        if (!match) {
+          throw new BadRequestException(
+            `An add-on for "${menuItem.name}" is no longer available.`,
+          );
+        }
+        const addonQty = new Prisma.Decimal(addon.quantity);
+        itemsTotal = itemsTotal.add(match.addonsPrice.mul(addonQty));
+        return {
+          addonId: addon.addonId,
+          addonName: match.addon.name,
+          addonPrice: match.addonsPrice,
+          quantity: addonQty,
+        };
+      });
+
+      return {
+        menuItemId: menuItem.id,
+        menuItemName: menuItem.name,
+        variantId,
+        variantName,
+        unitPrice,
+        quantity,
+        addons,
+      };
+    });
+
+    return { lines, itemsTotal };
   }
 
   async createPublicOrder(dto: CreatePublicOrderDto) {
@@ -2973,11 +3111,15 @@ export class OrdersService {
       );
     }
 
+    const { lines, itemsTotal } = await this.pricePublicOrderItems(
+      restaurant.id,
+      dto.items,
+    );
+
     let deliveryAmount = 0;
     let deliveryZoneId: string | null = null;
     let deliveryLat: number | null = null;
     let deliveryLng: number | null = null;
-    let totalAmount = dto.totalAmount;
 
     if (dto.saleType === MenuType.DELIVERY) {
       if (!restaurant.deliveryEnabled) {
@@ -3010,8 +3152,11 @@ export class OrdersService {
       deliveryZoneId = zone.id;
       deliveryLat = dto.deliveryLat;
       deliveryLng = dto.deliveryLng;
-      totalAmount = this.publicOrderItemsTotal(dto) + deliveryAmount;
     }
+
+    const totalAmount = itemsTotal.add(
+      new Prisma.Decimal(deliveryAmount.toFixed(2)),
+    );
 
     return this.prisma.publicOrder.create({
       data: {
@@ -3025,26 +3170,12 @@ export class OrdersService {
         deliveryLng,
         deliveryAmount: new Prisma.Decimal(deliveryAmount.toFixed(2)),
         deliveryZoneId,
-        totalAmount: new Prisma.Decimal(totalAmount.toFixed(2)),
+        totalAmount: totalAmount.toDecimalPlaces(2),
         remarks: dto.remarks || null,
         lines: {
-          create: dto.items.map((item) => ({
-            menuItemId: item.id,
-            menuItemName: item.name,
-            variantId: item.variantId || null,
-            variantName: item.variantName || null,
-            unitPrice: new Prisma.Decimal(item.price.toFixed(2)),
-            quantity: new Prisma.Decimal(item.quantity),
-            addons: item.addons?.length
-              ? {
-                  create: item.addons.map((addon) => ({
-                    addonId: addon.addonId,
-                    addonName: addon.name,
-                    addonPrice: new Prisma.Decimal(addon.price.toFixed(2)),
-                    quantity: new Prisma.Decimal(addon.quantity),
-                  })),
-                }
-              : undefined,
+          create: lines.map(({ addons, ...line }) => ({
+            ...line,
+            addons: addons.length ? { create: addons } : undefined,
           })),
         },
       },

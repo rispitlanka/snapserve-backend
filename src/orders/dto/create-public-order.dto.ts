@@ -20,10 +20,12 @@ export class CreatePublicOrderLineAddonDto {
   @IsString()
   addonId!: string;
 
+  // Public orders (POST /public/orders) ignore this and use the menu's own value.
   @ApiProperty()
   @IsString()
   name!: string;
 
+  // Public orders (POST /public/orders) ignore this and use the menu's own value.
   @ApiProperty()
   @IsNumber()
   @Type(() => Number)
@@ -41,6 +43,7 @@ export class CreatePublicOrderLineDto {
   @IsString()
   id!: string; // menuItemId
 
+  // Public orders (POST /public/orders) ignore this and use the menu's own value.
   @ApiProperty()
   @IsString()
   name!: string; // menuItemName
@@ -55,6 +58,7 @@ export class CreatePublicOrderLineDto {
   @IsString()
   variantName?: string;
 
+  // Public orders (POST /public/orders) ignore this and use the menu's own value.
   @ApiProperty()
   @IsNumber()
   @Type(() => Number)
@@ -121,10 +125,13 @@ export class CreatePublicOrderDto {
   @Type(() => Number)
   deliveryLng?: number;
 
-  @ApiProperty()
+  @ApiPropertyOptional({
+    description: 'Ignored: the server computes the total from menu prices.',
+  })
+  @IsOptional()
   @IsNumber()
   @Type(() => Number)
-  totalAmount!: number;
+  totalAmount?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

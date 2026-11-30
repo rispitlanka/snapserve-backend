@@ -177,6 +177,16 @@ export class OrdersController {
     return this.ordersService.getPublicOrderById(actor, id);
   }
 
+  @ApiOperation({
+    summary:
+      'Share link data for the public bill page: invoiceId, restaurantId and a signed token. Accepts the order id or invoice id.',
+  })
+  @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN)
+  @Get(':id/public-bill-link')
+  getPublicBillLink(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.ordersService.getPublicBillLink(actor, id);
+  }
+
   @ApiOperation({ summary: 'Get an order by id for this restaurant' })
   @Roles(Role.CASHIER, Role.RESTAURANT_ADMIN, Role.WAITER)
   @Get(':id')
