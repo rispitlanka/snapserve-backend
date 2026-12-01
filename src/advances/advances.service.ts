@@ -24,6 +24,10 @@ import {
 } from '../payroll/payroll-expense';
 import { formatPeriodMonth, isPeriodLocked } from '../payroll/period-lock';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  expectedRegisterCash,
+  lockRegisterForCashPayment,
+} from '../registers/register-cash';
 import { CreateAdvanceDto, ListAdvancesQueryDto } from './dto/advance.dto';
 
 /** Neon pooler latency: the default 5 s interactive-transaction timeout is tight. */
@@ -80,18 +84,25 @@ export class AdvancesService {
     const accounts = await this.prisma.registerAccount.findMany({
       where: { restaurantId, closedAt: null, register: { isActive: true } },
       select: {
+        id: true,
+        registerId: true,
         openedAt: true,
+        openingBalance: true,
         register: { select: { id: true, name: true } },
         openedBy: { select: { name: true } },
       },
       orderBy: { register: { name: 'asc' } },
     });
-    return accounts.map((a) => ({
-      registerId: a.register.id,
-      name: a.register.name,
-      openedAt: a.openedAt,
-      openedBy: a.openedBy.name,
-    }));
+    return Promise.all(
+      accounts.map(async (a) => ({
+        registerId: a.register.id,
+        name: a.register.name,
+        openedAt: a.openedAt,
+        openedBy: a.openedBy.name,
+        // Shown in the pickers; the payment itself re-checks under a lock.
+        cashInDrawer: await expectedRegisterCash(this.prisma, a),
+      })),
+    );
   }
 
   async list(actor: AuthUser, query: ListAdvancesQueryDto) {
@@ -182,28 +193,10 @@ export class AdvancesService {
 
     let registerId: string | null = null;
     let registerAccountId: string | null = null;
-    if (dto.source === AdvanceSource.REGISTER_CASH) {
-      if (dayStr !== today) {
-        throw new BadRequestException(
-          'Cash from a register can only be recorded for today. Use Bank or Other for an earlier date.',
-        );
-      }
-      const account = await this.prisma.registerAccount.findFirst({
-        where: {
-          restaurantId,
-          registerId: dto.registerId,
-          closedAt: null,
-          register: { isActive: true },
-        },
-        select: { id: true, registerId: true },
-      });
-      if (!account) {
-        throw new BadRequestException(
-          'That register is not open. Choose an open register, or pay by bank.',
-        );
-      }
-      registerId = account.registerId;
-      registerAccountId = account.id;
+    if (dto.source === AdvanceSource.REGISTER_CASH && dayStr !== today) {
+      throw new BadRequestException(
+        'Cash from a register can only be recorded for today. Use Bank or Other for an earlier date.',
+      );
     }
 
     const amount = new Prisma.Decimal(dto.amount.toFixed(2));
@@ -216,6 +209,17 @@ export class AdvancesService {
 
     try {
       const advance = await this.prisma.$transaction(async (tx) => {
+        if (dto.source === AdvanceSource.REGISTER_CASH) {
+          // Open session, locked, with enough cash in the drawer.
+          const account = await lockRegisterForCashPayment(
+            tx,
+            restaurantId,
+            dto.registerId,
+            amount,
+          );
+          registerId = account.registerId;
+          registerAccountId = account.id;
+        }
         const categoryId = await resolvePayrollCategoryId(
           tx,
           restaurantId,

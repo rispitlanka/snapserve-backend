@@ -20,6 +20,7 @@ import {
   todayDateOnly,
 } from '../employees/date-only';
 import { PrismaService } from '../prisma/prisma.service';
+import { lockRegisterForCashPayment } from '../registers/register-cash';
 import {
   CreateAdjustmentDto,
   EpfEtfPaidDto,
@@ -935,25 +936,6 @@ export class PayrollService {
     return this.getRun(actor, run.id);
   }
 
-  /** Register session to pay cash from; must be open. */
-  private async openRegisterAccount(restaurantId: string, registerId?: string) {
-    const account = await this.prisma.registerAccount.findFirst({
-      where: {
-        restaurantId,
-        registerId,
-        closedAt: null,
-        register: { isActive: true },
-      },
-      select: { id: true, registerId: true },
-    });
-    if (!account) {
-      throw new BadRequestException(
-        'That register is not open. Choose an open register, or pay by bank.',
-      );
-    }
-    return account;
-  }
-
   /**
    * Marks payslips paid. Each gets one "Salaries" expense for its net (cash
    * on an open register session, or bank/other). Payslips already paid are
@@ -987,14 +969,21 @@ export class PayrollService {
     const toPay = selected.filter((p) => !p.paidAt);
     if (toPay.length === 0) return this.getRun(actor, run.id);
 
-    const account =
-      dto.source === AdvanceSource.REGISTER_CASH
-        ? await this.openRegisterAccount(restaurantId, dto.registerId)
-        : null;
     const label = formatPeriodMonth(run.periodMonth);
     const paidAt = new Date();
+    const cashNeeded = toPay.reduce((sum, p) => sum.add(p.net), ZERO);
 
     await this.prisma.$transaction(async (tx) => {
+      // Cash: open session, locked, with enough in the drawer for the batch.
+      const account =
+        dto.source === AdvanceSource.REGISTER_CASH
+          ? await lockRegisterForCashPayment(
+              tx,
+              restaurantId,
+              dto.registerId,
+              cashNeeded,
+            )
+          : null;
       const categoryId = await resolvePayrollCategoryId(
         tx,
         restaurantId,
@@ -1071,12 +1060,16 @@ export class PayrollService {
     if (amount.lte(0)) {
       throw new BadRequestException('No EPF or ETF is due for this month.');
     }
-    const account =
-      dto.source === AdvanceSource.REGISTER_CASH
-        ? await this.openRegisterAccount(restaurantId, dto.registerId)
-        : null;
-
     await this.prisma.$transaction(async (tx) => {
+      const account =
+        dto.source === AdvanceSource.REGISTER_CASH
+          ? await lockRegisterForCashPayment(
+              tx,
+              restaurantId,
+              dto.registerId,
+              amount,
+            )
+          : null;
       const categoryId = await resolvePayrollCategoryId(
         tx,
         restaurantId,

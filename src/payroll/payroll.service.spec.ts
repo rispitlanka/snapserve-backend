@@ -16,6 +16,14 @@ import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { toDateOnly } from '../employees/date-only';
 import { PrismaService } from '../prisma/prisma.service';
+import { lockRegisterForCashPayment } from '../registers/register-cash';
+
+// The drawer check itself is tested in register-cash.spec.ts.
+jest.mock('../registers/register-cash', () => ({
+  lockRegisterForCashPayment: jest.fn(),
+  expectedRegisterCash: jest.fn(),
+}));
+const lockRegister = lockRegisterForCashPayment as jest.Mock;
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
 
@@ -173,6 +181,7 @@ describe('PayrollService', () => {
   afterAll(() => jest.useRealTimers());
 
   beforeEach(async () => {
+    lockRegister.mockReset();
     prisma = makePrisma();
     const moduleRef = await Test.createTestingModule({
       providers: [PayrollService, { provide: PrismaService, useValue: prisma }],
@@ -371,9 +380,10 @@ describe('PayrollService', () => {
       prisma.payrollRun.findFirst.mockResolvedValue(
         finalizedRun([slip('p1', 29807.69), slip('p2', 0)]),
       );
-      prisma.registerAccount.findFirst.mockResolvedValue({
+      lockRegister.mockResolvedValue({
         id: 'acct-1',
         registerId: 'reg-1',
+        registerName: 'Front counter',
       });
       prisma.expense.create.mockResolvedValue({ id: 'exp-1' });
 
@@ -382,6 +392,16 @@ describe('PayrollService', () => {
         source: AdvanceSource.REGISTER_CASH,
         registerId: 'reg-1',
       });
+
+      // The drawer must cover the whole batch, checked inside the transaction.
+      const [, , registerId, amount] = lockRegister.mock.calls[0] as [
+        unknown,
+        string,
+        string,
+        Prisma.Decimal,
+      ];
+      expect(registerId).toBe('reg-1');
+      expect(amount.toFixed(2)).toBe('29807.69');
 
       expect(prisma.expense.create).toHaveBeenCalledTimes(1); // zero net: no expense
       const expense = firstCallArg<{ data: Record<string, unknown> }>(
@@ -399,6 +419,26 @@ describe('PayrollService', () => {
         where: { id: 'run-1' },
         data: { status: PayrollRunStatus.PAID },
       });
+    });
+
+    it('refuses cash the drawer cannot cover and pays no one', async () => {
+      prisma.payrollRun.findFirst.mockResolvedValue(
+        finalizedRun([slip('p1', 29807.69)]),
+      );
+      lockRegister.mockRejectedValue(
+        new BadRequestException(
+          'Front counter has only Rs. 3000.00 in the drawer',
+        ),
+      );
+      await expect(
+        service.pay(admin, 'run-1', {
+          payslipIds: ['p1'],
+          source: AdvanceSource.REGISTER_CASH,
+          registerId: 'reg-1',
+        }),
+      ).rejects.toThrow('in the drawer');
+      expect(prisma.expense.create).not.toHaveBeenCalled();
+      expect(prisma.payslip.updateMany).not.toHaveBeenCalled();
     });
 
     it('skips payslips already paid, so a retry never pays twice', async () => {
