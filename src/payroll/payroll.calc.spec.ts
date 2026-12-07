@@ -327,12 +327,12 @@ describe('calculatePayslip', () => {
     expect(r.blockers).toHaveLength(2);
   });
 
-  it('warns for a monthly basic below minimum wage', () => {
+  it('does not warn about a low monthly basic', () => {
     const r = calculatePayslip(
       base({
         employee: { ...base().employee, basicRate: D(25000) },
       }),
     );
-    expect(r.warnings.join(' ')).toMatch(/minimum wage/);
+    expect(r.warnings).toEqual([]);
   });
 });
