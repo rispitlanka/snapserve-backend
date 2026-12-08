@@ -117,23 +117,18 @@ export const expectedRegisterCash = async (
     .sub(or0(petty._sum.amount));
 };
 
-type LockDb = Db &
-  Pick<Prisma.TransactionClient, 'registerAccount' | '$queryRaw'>;
+type RegisterLockDb = Pick<
+  Prisma.TransactionClient,
+  'registerAccount' | '$queryRaw'
+>;
 
 /**
- * For Staff & Payroll cash payments: finds the register's open session,
- * locks it for the rest of the transaction (so two payments at once are
- * checked one after the other), and refuses if the drawer doesn't hold
- * enough cash. A negative drawer is never real money, and it would show up
- * as a false surplus on the cashier's closing.
- *
- * Call inside the same transaction that creates the cash expense.
+ * Locks the register's open session inside the transaction that records a cash expense.
  */
-export const lockRegisterForCashPayment = async (
-  tx: LockDb,
+export const lockOpenRegisterAccount = async (
+  tx: RegisterLockDb,
   restaurantId: string,
   registerId: string | undefined,
-  amount: Prisma.Decimal,
 ): Promise<OpenAccount & { registerName: string }> => {
   const account = await tx.registerAccount.findFirst({
     where: {
@@ -159,12 +154,22 @@ export const lockRegisterForCashPayment = async (
   // Row lock until commit: a second payment from this register waits here
   // and then sees the first one's expense.
   await tx.$queryRaw`SELECT id FROM "RegisterAccount" WHERE id = ${account.id} FOR UPDATE`;
+  return { ...account, registerName: account.register.name };
+};
 
+/** Locks the open session and checks the expected drawer balance for payroll payments. */
+export const lockRegisterForCashPayment = async (
+  tx: Db & RegisterLockDb,
+  restaurantId: string,
+  registerId: string | undefined,
+  amount: Prisma.Decimal,
+): Promise<OpenAccount & { registerName: string }> => {
+  const account = await lockOpenRegisterAccount(tx, restaurantId, registerId);
   const inDrawer = await expectedRegisterCash(tx, account);
   if (amount.gt(inDrawer)) {
     throw new BadRequestException(
-      `${account.register.name} has only Rs. ${inDrawer.toFixed(2)} in the drawer, not enough for Rs. ${amount.toFixed(2)}. Pay by bank, or record a cash-in on the register first.`,
+      `${account.registerName} has only Rs. ${inDrawer.toFixed(2)} in the drawer, not enough for Rs. ${amount.toFixed(2)}. Pay by bank, or record a cash-in on the register first.`,
     );
   }
-  return { ...account, registerName: account.register.name };
+  return account;
 };

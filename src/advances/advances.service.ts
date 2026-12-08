@@ -26,7 +26,7 @@ import { formatPeriodMonth, isPeriodLocked } from '../payroll/period-lock';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   expectedRegisterCash,
-  lockRegisterForCashPayment,
+  lockOpenRegisterAccount,
 } from '../registers/register-cash';
 import { CreateAdvanceDto, ListAdvancesQueryDto } from './dto/advance.dto';
 
@@ -99,7 +99,6 @@ export class AdvancesService {
         name: a.register.name,
         openedAt: a.openedAt,
         openedBy: a.openedBy.name,
-        // Shown in the pickers; the payment itself re-checks under a lock.
         cashInDrawer: await expectedRegisterCash(this.prisma, a),
       })),
     );
@@ -210,12 +209,10 @@ export class AdvancesService {
     try {
       const advance = await this.prisma.$transaction(async (tx) => {
         if (dto.source === AdvanceSource.REGISTER_CASH) {
-          // Open session, locked, with enough cash in the drawer.
-          const account = await lockRegisterForCashPayment(
+          const account = await lockOpenRegisterAccount(
             tx,
             restaurantId,
             dto.registerId,
-            amount,
           );
           registerId = account.registerId;
           registerAccountId = account.id;
