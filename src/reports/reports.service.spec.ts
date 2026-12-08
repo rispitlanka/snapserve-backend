@@ -5,10 +5,76 @@ import {
   Role,
   OrderPaymentStatus,
   OrderPayMethod,
+  OrderStatus,
+  OrderType,
   Prisma,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
 import { ClosedRegistersReportQueryDto } from './dto/closed-registers-report-query.dto';
+
+describe('ReportsService - getMenuSalesReport', () => {
+  it('totals submitted and paid order lines for the selected menu category', async () => {
+    const actor: AuthUser = {
+      sub: 'user-admin',
+      role: Role.RESTAURANT_ADMIN,
+      restaurantId: 'rest-123',
+      registerId: null,
+    };
+    const category = { id: 'category-1', name: 'Drinks', iconUrl: null };
+    const menuItem = { id: 'menu-item-1', name: 'Tea', category };
+    const invoiceDate = new Date('2026-06-05T12:00:00.000Z');
+    const orderLine = {
+      menuItemId: menuItem.id,
+      variantName: 'Large',
+      unitPrice: new Prisma.Decimal(100),
+    };
+    const findOrderLines = jest.fn().mockResolvedValue([
+      {
+        ...orderLine,
+        quantity: new Prisma.Decimal(2),
+        netAmount: new Prisma.Decimal(200),
+        order: { id: 'pending-order', invoiceId: 'INV-001', invoiceDate },
+      },
+      {
+        ...orderLine,
+        quantity: new Prisma.Decimal(1),
+        netAmount: new Prisma.Decimal(100),
+        order: { id: 'paid-order', invoiceId: 'INV-002', invoiceDate },
+      },
+    ]);
+    const service = new ReportsService({
+      menuCategory: { findFirst: jest.fn().mockResolvedValue(category) },
+      menuItem: { findMany: jest.fn().mockResolvedValue([menuItem]) },
+      orderLine: { findMany: findOrderLines },
+    } as unknown as PrismaService);
+
+    const report = await service.getMenuSalesReport(actor, {
+      categoryId: category.id,
+      startDate: '2026-06-01',
+      endDate: '2026-06-11',
+    });
+
+    expect(findOrderLines).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          menuItemId: { in: [menuItem.id] },
+          order: {
+            restaurantId: actor.restaurantId,
+            orderType: OrderType.SALE,
+            status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
+            invoiceDate: { gte: expect.any(Date), lte: expect.any(Date) },
+          },
+        },
+      }),
+    );
+    expect(report.items).toHaveLength(1);
+    expect(report.items[0].quantitySold).toBe(3);
+    expect(report.items[0].sales.map((line) => line.orderId)).toEqual([
+      'pending-order',
+      'paid-order',
+    ]);
+  });
+});
 
 describe('ReportsService - getClosedRegistersReport', () => {
   let service: ReportsService;

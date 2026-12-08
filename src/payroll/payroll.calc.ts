@@ -31,9 +31,6 @@ export const round2 = (value: Decimal): Decimal =>
 const min = (a: Decimal, b: Decimal) => (a.lt(b) ? a : b);
 const max0 = (a: Decimal) => (a.lt(0) ? ZERO : a);
 
-/** National minimum monthly wage from January 2026 (Rs.). Warning only. */
-export const MINIMUM_MONTHLY_WAGE = new D(30000);
-
 export type PayrollRules = {
   workingDaysPerMonth: number;
   hoursPerDay: Decimal;
@@ -225,14 +222,6 @@ export const calculatePayslip = (input: PayslipInput): PayslipResult => {
         amount: fmt(absenceNoPay.neg()),
         kind: 'deduction',
       });
-    }
-    if (
-      employee.employmentType !== EmploymentType.CASUAL &&
-      basic.lt(MINIMUM_MONTHLY_WAGE)
-    ) {
-      warnings.push(
-        `Monthly basic is below the national minimum wage (Rs. ${MINIMUM_MONTHLY_WAGE.toFixed(0)}).`,
-      );
     }
   } else if (employee.payType === PayType.DAILY) {
     const dayRate = employee.basicRate;

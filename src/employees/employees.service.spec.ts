@@ -120,7 +120,7 @@ describe('EmployeesService', () => {
       expect(result.warnings).toEqual([]);
     });
 
-    it('warns (without blocking) when a monthly basic is below minimum wage', async () => {
+    it('does not warn about a low monthly basic', async () => {
       tx.payrollSettings.upsert.mockResolvedValue({ employeeSequence: 1 });
       tx.employee.create.mockImplementation(
         ({ data }: { data: Record<string, unknown> }) => ({ ...data }),
@@ -133,7 +133,7 @@ describe('EmployeesService', () => {
         payType: PayType.MONTHLY,
         basicRate: 25000,
       });
-      expect(result.warnings[0]).toMatch(/minimum wage/);
+      expect(result.warnings).toEqual([]);
     });
 
     it('rejects impossible dates', async () => {
