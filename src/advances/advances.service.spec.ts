@@ -22,15 +22,7 @@ import {
   resolvePayrollCategoryId,
 } from '../payroll/payroll-expense';
 import { PrismaService } from '../prisma/prisma.service';
-import { lockRegisterForCashPayment } from '../registers/register-cash';
 import { AdvancesController } from './advances.controller';
-
-// The drawer check itself is tested in register-cash.spec.ts.
-jest.mock('../registers/register-cash', () => ({
-  lockRegisterForCashPayment: jest.fn(),
-  expectedRegisterCash: jest.fn(),
-}));
-const lockRegister = lockRegisterForCashPayment as jest.Mock;
 import { AdvancesService } from './advances.service';
 
 /** First argument of a mock's first call, typed. */
@@ -55,6 +47,7 @@ const employee = {
 const makePrisma = () => {
   const prisma = {
     $transaction: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'acct-9' }]),
     employee: { findFirst: jest.fn() },
     employeeAdvance: {
       findFirst: jest.fn(),
@@ -130,7 +123,6 @@ describe('AdvancesService', () => {
   const today = todayDateOnly();
 
   beforeEach(async () => {
-    lockRegister.mockReset();
     prisma = makePrisma();
     prisma.employee.findFirst.mockResolvedValue(employee);
     prisma.payrollRun.findUnique.mockResolvedValue(null);
@@ -168,25 +160,27 @@ describe('AdvancesService', () => {
     reason: 'Medical',
   };
 
-  it('books a register-cash advance as a CASH payroll expense on the open register session', async () => {
-    lockRegister.mockResolvedValue({
+  it('books a register-cash advance as a CASH payroll expense even when it exceeds the drawer balance', async () => {
+    prisma.registerAccount.findFirst.mockResolvedValue({
       id: 'acct-9',
       registerId: 'reg-1',
-      registerName: 'Front counter',
+      openingBalance: new Prisma.Decimal(0),
+      register: { name: 'Front counter' },
     });
 
     const result = await service.create(admin, cashAdvance);
 
-    // Checked inside the transaction, for the advance amount.
-    expect(lockRegister).toHaveBeenCalledTimes(1);
-    const [tx, restaurantId, registerId, amount] = lockRegister.mock
-      .calls[0] as [unknown, string, string, Prisma.Decimal];
-    expect(tx).toBe(prisma);
-    expect([restaurantId, registerId, amount.toFixed(2)]).toEqual([
-      'rest-1',
-      'reg-1',
-      '10000.00',
-    ]);
+    expect(prisma.registerAccount.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          restaurantId: 'rest-1',
+          registerId: 'reg-1',
+          closedAt: null,
+          register: { isActive: true },
+        },
+      }),
+    );
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     const expense = firstCallArg<{ data: Record<string, unknown> }>(
       prisma.expense.create,
     ).data;
@@ -215,14 +209,10 @@ describe('AdvancesService', () => {
     expect(result.registerName).toBe('Front counter');
   });
 
-  it('refuses register cash the drawer cannot cover, saving nothing', async () => {
-    lockRegister.mockRejectedValue(
-      new BadRequestException(
-        'Front counter has only Rs. 3000.00 in the drawer, not enough for Rs. 10000.00.',
-      ),
-    );
+  it('refuses register cash without an open session, saving nothing', async () => {
+    prisma.registerAccount.findFirst.mockResolvedValue(null);
     await expect(service.create(admin, cashAdvance)).rejects.toThrow(
-      'not enough',
+      'not open',
     );
     expect(prisma.expense.create).not.toHaveBeenCalled();
     expect(prisma.employeeAdvance.create).not.toHaveBeenCalled();
@@ -257,7 +247,7 @@ describe('AdvancesService', () => {
     expect((advance.installmentAmount as Prisma.Decimal).toFixed(2)).toBe(
       '1000.00',
     );
-    expect(lockRegister).not.toHaveBeenCalled();
+    expect(prisma.registerAccount.findFirst).not.toHaveBeenCalled();
   });
 
   it('validates installments, dates, employment and month lock', async () => {

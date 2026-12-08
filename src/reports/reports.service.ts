@@ -330,9 +330,6 @@ export class ReportsService {
       restaurantId,
       orderType: OrderType.SALE,
       status: { in: [OrderStatus.OPEN, OrderStatus.CLOSED] },
-      paymentStatus: {
-        in: [OrderPaymentStatus.PAID, OrderPaymentStatus.CREDIT],
-      },
       invoiceDate: dateRange,
     };
   }

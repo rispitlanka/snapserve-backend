@@ -8,7 +8,6 @@ import {
   AttendanceStatus,
   EmployeeStatus,
   EmploymentType,
-  PayType,
   Prisma,
 } from '@prisma/client';
 import type { AuthUser } from '../common/types/auth-user.type';
@@ -23,9 +22,6 @@ import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { ListEmployeesQueryDto } from './dto/list-employees-query.dto';
 import { ResignEmployeeDto } from './dto/resign-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
-
-/** National minimum monthly wage from January 2026 (Rs.). Warning only. */
-export const MINIMUM_MONTHLY_WAGE = 30000;
 
 const ZERO = new Prisma.Decimal(0);
 
@@ -84,21 +80,6 @@ export class EmployeesService {
         (r._sum.amount ?? ZERO).sub(r._sum.recoveredAmount ?? ZERO),
       ]),
     );
-  }
-
-  private minimumWageWarning(employee: {
-    payType: PayType;
-    employmentType: EmploymentType;
-    basicRate: Prisma.Decimal;
-  }): string | null {
-    if (
-      employee.payType === PayType.MONTHLY &&
-      employee.employmentType !== EmploymentType.CASUAL &&
-      employee.basicRate.lt(MINIMUM_MONTHLY_WAGE)
-    ) {
-      return `Monthly basic is below the national minimum wage (Rs. ${MINIMUM_MONTHLY_WAGE.toLocaleString('en-LK')}).`;
-    }
-    return null;
   }
 
   async list(actor: AuthUser, query: ListEmployeesQueryDto) {
@@ -354,15 +335,10 @@ export class EmployeesService {
   }
 
   private warningsFor(employee: {
-    payType: PayType;
-    employmentType: EmploymentType;
-    basicRate: Prisma.Decimal;
     epfEnabled: boolean;
     epfNumber: string | null;
   }): string[] {
     const warnings: string[] = [];
-    const wage = this.minimumWageWarning(employee);
-    if (wage) warnings.push(wage);
     if (employee.epfEnabled && !employee.epfNumber) {
       warnings.push('EPF is on but no EPF number is recorded.');
     }

@@ -281,7 +281,10 @@ export class ExpensesService {
     await this.ensureDefaultCategories(restaurantId);
     const expenses = await this.prisma.expense.findMany({
       where: { restaurantId },
-      include: expenseInclude,
+      include: {
+        ...expenseInclude,
+        registerAccount: { select: { closedAt: true } },
+      },
       orderBy: { expenseDate: 'desc' },
     });
     const refs = await this.payrollRefs(

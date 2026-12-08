@@ -51,9 +51,9 @@ export class ReportsController {
   }
 
   @ApiOperation({
-    summary: 'Get menu item sales summary for a category within a date range',
+    summary: 'Get product summary for a date range',
     description:
-      'Returns every menu item in the selected category, the quantity sold between startDate and endDate (inclusive), and the individual sales for each item.',
+      'Returns ordered quantities and order lines by menu item for the selected date range, including orders with payment pending.',
   })
   @Get('menu-sales')
   getMenuSalesReport(
