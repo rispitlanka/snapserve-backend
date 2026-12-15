@@ -2988,6 +2988,7 @@ export class OrdersService {
             id: true,
             variantId: true,
             variantPrice: true,
+            status: true,
             variant: { select: { name: true } },
           },
         },
@@ -3012,12 +3013,16 @@ export class OrdersService {
         );
       }
 
-      // The ordering site may send MenuItemVariant.id or Variant.id; accept both.
+      // Inactive sizes are not sellable. The ordering site may send
+      // MenuItemVariant.id or Variant.id; accept both.
+      const activeVariants = menuItem.variants.filter(
+        (variant) => variant.status !== false,
+      );
       let unitPrice = menuItem.cost;
       let variantId: string | null = null;
       let variantName: string | null = null;
       if (item.variantId) {
-        const variant = menuItem.variants.find(
+        const variant = activeVariants.find(
           (v) => v.id === item.variantId || v.variantId === item.variantId,
         );
         if (!variant) {
@@ -3028,12 +3033,12 @@ export class OrdersService {
         unitPrice = variant.variantPrice;
         variantId = item.variantId;
         variantName = variant.variant.name;
-      } else if (menuItem.variants.length === 1) {
-        const [only] = menuItem.variants;
+      } else if (activeVariants.length === 1) {
+        const [only] = activeVariants;
         unitPrice = only.variantPrice;
         variantId = only.id;
         variantName = only.variant.name;
-      } else if (menuItem.variants.length > 1) {
+      } else if (activeVariants.length > 1) {
         throw new BadRequestException(
           `Please choose an option for "${menuItem.name}".`,
         );
