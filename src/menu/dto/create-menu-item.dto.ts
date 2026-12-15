@@ -23,6 +23,14 @@ export class CreateMenuItemVariantPriceDto {
   @IsNumber()
   @Type(() => Number)
   varientPrice!: number;
+
+  @ApiPropertyOptional({
+    description: 'When false, this size is hidden on the POS.',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  status?: boolean;
 }
 
 export class CreateMenuItemAddonPriceDto {

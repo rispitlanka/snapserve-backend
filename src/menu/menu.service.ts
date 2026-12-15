@@ -247,6 +247,7 @@ export class MenuService {
             create: (dto.varients ?? []).map((v) => ({
               variantId: v.id,
               variantPrice: new Prisma.Decimal(v.varientPrice.toFixed(2)),
+              status: v.status ?? true,
             })),
           },
           addons: {
@@ -356,20 +357,31 @@ export class MenuService {
 
       // Sync in place: deleting and recreating rows would cascade-delete their ingredients.
       if (dto.varients !== undefined) {
-        const prices = new Map(
+        const variantsById = new Map(
           dto.varients.map((v) => [
             v.id,
-            new Prisma.Decimal(v.varientPrice.toFixed(2)),
+            {
+              variantPrice: new Prisma.Decimal(v.varientPrice.toFixed(2)),
+              status: v.status ?? true,
+            },
           ]),
         );
         await tx.menuItemVariant.deleteMany({
-          where: { menuItemId: id, variantId: { notIn: [...prices.keys()] } },
+          where: {
+            menuItemId: id,
+            variantId: { notIn: [...variantsById.keys()] },
+          },
         });
-        for (const [variantId, variantPrice] of prices) {
+        for (const [variantId, row] of variantsById) {
           await tx.menuItemVariant.upsert({
             where: { menuItemId_variantId: { menuItemId: id, variantId } },
-            create: { menuItemId: id, variantId, variantPrice },
-            update: { variantPrice },
+            create: {
+              menuItemId: id,
+              variantId,
+              variantPrice: row.variantPrice,
+              status: row.status,
+            },
+            update: { variantPrice: row.variantPrice, status: row.status },
           });
         }
       }
